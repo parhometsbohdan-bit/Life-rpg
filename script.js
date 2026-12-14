@@ -59,6 +59,7 @@ const defaultData = {
   debts: [],
   payments: [],
   purchases: [],
+  customShopItems: [],
   incomes: [],
   expenses: [],
   loans: [],
@@ -219,10 +220,11 @@ function loadData() {
 
     const merged = { ...defaultData, ...saved };
 
-    ["quests", "done", "debts", "payments", "purchases",
+    ["quests", "done", "debts", "payments", "purchases", "customShopItems",
      "incomes", "expenses", "loans", "expenseCategories"].forEach(key => {
       if (!Array.isArray(merged[key])) merged[key] = [];
     });
+    merged.customShopItems = normalizeCustomShopItems(merged.customShopItems);
 
     if (!merged.daily || typeof merged.daily !== "object") merged.daily = {};
     merged.bodyRpg = normalizeBodyRpg(merged.bodyRpg);
@@ -243,6 +245,20 @@ function loadData() {
     console.error("Помилка завантаження даних:", error);
     return { ...defaultData, familyRpg: createDefaultFamilyRpg() };
   }
+}
+
+function normalizeCustomShopItems(items) {
+  if (!Array.isArray(items)) return [];
+  return items.filter(item =>
+    item && typeof item.id === "string" && item.id.trim() &&
+    typeof item.name === "string" && item.name.trim() &&
+    Number.isSafeInteger(Number(item.price)) && Number(item.price) > 0 && Number(item.price) <= 1000000
+  ).slice(0, 100).map(item => ({
+    id: item.id,
+    name: item.name.trim().slice(0, 60),
+    description: typeof item.description === "string" ? item.description.trim().slice(0, 180) : "",
+    price: Number(item.price)
+  }));
 }
 
 function save() {
@@ -661,8 +677,12 @@ const shopItems = [
   { id: "big", name: "🎁 Велика винагорода", description: "Особливий подарунок", price: 1500 }
 ];
 
+function allShopItems() {
+  return [...shopItems, ...data.customShopItems];
+}
+
 function buyItem(id) {
-  const item = shopItems.find(product => product.id === id);
+  const item = allShopItems().find(product => product.id === id);
   if (!item) return;
 
   if (!spendXP(item.price)) return;
@@ -676,6 +696,51 @@ function buyItem(id) {
   save();
   showToast("Покупку додано!");
 }
+
+document.getElementById("customShopItemForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const nameInput = document.getElementById("customShopItemName");
+  const descriptionInput = document.getElementById("customShopItemDescription");
+  const priceInput = document.getElementById("customShopItemPrice");
+  const name = nameInput.value.trim();
+  const price = Number(priceInput.value);
+
+  if (!name || name.length > 60 || !Number.isSafeInteger(price) || price <= 0 || price > 1000000) {
+    showToast("Вкажи назву та ціну XP цілим додатним числом");
+    return;
+  }
+  if (data.customShopItems.length >= 100) {
+    showToast("У крамниці вже є максимальна кількість власних винагород");
+    return;
+  }
+
+  data.customShopItems.push({
+    id: crypto.randomUUID(),
+    name,
+    description: descriptionInput.value.trim().slice(0, 180),
+    price
+  });
+  event.currentTarget.reset();
+  save();
+  showToast("Винагороду додано до крамниці!");
+});
+
+document.getElementById("shopList").addEventListener("click", event => {
+  const button = event.target.closest("button[data-shop-action]");
+  if (!button) return;
+  const item = allShopItems().find(product => product.id === button.dataset.itemId);
+  if (!item) return;
+
+  if (button.dataset.shopAction === "buy") {
+    buyItem(item.id);
+  } else if (button.dataset.shopAction === "delete") {
+    if (!data.customShopItems.some(product => product.id === item.id)) return;
+    if (!confirm(`Видалити «${item.name}» з крамниці?`)) return;
+    data.customShopItems = data.customShopItems.filter(product => product.id !== item.id);
+    save();
+    showToast("Винагороду видалено з крамниці");
+  }
+});
 
 // ---------- ФІНАНСИ: ДОХОДИ ----------
 
@@ -2258,9 +2323,10 @@ document.getElementById("importFile").addEventListener("change", event => {
       const normalized = { ...defaultData, ...imported };
 
       ["quests", "done", "debts", "payments", "purchases",
-       "incomes", "expenses", "loans", "expenseCategories"].forEach(key => {
+       "customShopItems", "incomes", "expenses", "loans", "expenseCategories"].forEach(key => {
         if (!Array.isArray(normalized[key])) normalized[key] = [];
       });
+      normalized.customShopItems = normalizeCustomShopItems(normalized.customShopItems);
 
       if (!normalized.daily || typeof normalized.daily !== "object") normalized.daily = {};
       normalized.bodyRpg = normalizeBodyRpg(imported.bodyRpg);
@@ -2762,6 +2828,8 @@ function render() {
   document.getElementById("level").textContent = info.level;
   document.getElementById("balance").textContent = data.balance;
   document.getElementById("totalXP").textContent = data.earned;
+  document.getElementById("shopTotalXP").textContent = data.earned;
+  document.getElementById("shopAvailableXP").textContent = data.balance;
   document.getElementById("completed").textContent = data.done.length;
   document.getElementById("streak").textContent = activityStreak();
 
@@ -2827,12 +2895,15 @@ function render() {
     ? [...data.done].reverse().slice(0, 30).map(quest => questHTML(quest, true)).join("")
     : `<div class="empty">Виконані квести з'являться тут.</div>`;
 
-  document.getElementById("shopList").innerHTML = shopItems.map(item => `
+  document.getElementById("shopList").innerHTML = allShopItems().map(item => `
     <div class="shop-item">
       <h3>${escapeHTML(item.name)}</h3>
       <p>${escapeHTML(item.description)}</p>
       <div class="cost">${item.price} XP</div>
-      <button onclick="buyItem('${item.id}')">Придбати</button>
+      <button type="button" data-shop-action="buy" data-item-id="${escapeHTML(item.id)}">Придбати</button>
+      ${data.customShopItems.some(customItem => customItem.id === item.id)
+        ? `<button type="button" class="shop-delete-button" data-shop-action="delete" data-item-id="${escapeHTML(item.id)}">Видалити</button>`
+        : ""}
     </div>
   `).join("");
 

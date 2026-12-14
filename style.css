@@ -405,6 +405,17 @@ input[type="date"] { color-scheme: light; }
 .shop-item p { min-height: 33px; margin: 8px 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .shop-item button { min-height: 39px; margin-top: auto; padding: 8px; border: 0; border-radius: 9px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 750; }
 .shop-item button:hover { background: #dcece1; }
+.shop-item .shop-delete-button { min-height: 30px; margin: 7px 0 0; padding: 5px; background: transparent; color: var(--red); }
+.shop-wallet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.shop-wallet > div { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.shop-wallet span { display: block; color: var(--muted); font-size: 10px; }
+.shop-wallet strong { display: block; margin-top: 5px; color: var(--accent-strong); font-size: 18px; font-variant-numeric: tabular-nums; }
+.shop-create { margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #fbfcfb; }
+.shop-create .card-heading { margin-bottom: 12px; }
+.shop-create h3 { margin: 0; font-size: 14px; }
+.shop-create-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, .42fr); gap: 0 12px; }
+.shop-create-description, .shop-create-submit { grid-column: 1 / -1; }
+.shop-create-submit { margin-top: 3px; }
 
 .capital-card { background: #eff6f1; border-color: #dce9df; }
 .capital-value { margin: 2px 0 7px; overflow-wrap: anywhere; color: #1d543b; font-size: clamp(30px, 7vw, 42px); font-weight: 800; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
@@ -768,6 +779,8 @@ input[type="date"] { color-scheme: light; }
   .quick-action { justify-content: center; min-height: 44px; padding: 0 8px; font-size: 10px; }
   .quick-action:last-child { grid-column: 1 / -1; }
   .family-scene-card { padding: 14px; }
+  .shop-create-form { grid-template-columns: 1fr; }
+  .shop-create-description, .shop-create-submit { grid-column: auto; }
   .family-scene-wrap { height: 330px; margin-right: -3px; margin-left: -3px; }
   .family-scene-controls { align-items: flex-start; flex-direction: column; }
   .family-scene-controls .secondary { width: 100%; }
