@@ -1,4 +1,5 @@
 let THREE;
+
 const canvas = document.getElementById("bodyCharacterCanvas");
 const fallback = document.getElementById("bodyCharacterFallback");
 const physiqueFactors = {
@@ -8,16 +9,23 @@ const physiqueFactors = {
   muscular: { shoulder: 1.14, chest: 1.13, arms: 1.17, waist: .98, legs: 1.1 },
   highlyMuscular: { shoulder: 1.2, chest: 1.19, arms: 1.27, waist: 1.02, legs: 1.16 }
 };
+const morphRanges = {
+  volume: .22,
+  shoulder: .22,
+  chest: .2,
+  arms: .28,
+  waist: .28,
+  legs: .22
+};
 
 let renderer;
 let scene;
 let camera;
 let character;
-let body;
-let headModel;
-let shirtUpdater;
-let armGroups = [];
-let legGroups = [];
+let avatarRoot;
+let bodyMesh;
+let bones = new Map();
+let mixer;
 let resizeObserver;
 let animationFrame = 0;
 let lastFrameTime = 0;
@@ -33,223 +41,16 @@ let currentShape = { ...targetShape };
 let animationClock = 0;
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-
-function material(color, roughness = .72, metalness = 0) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
-}
-
-function createTorsoGeometry(extra = 0) {
-  const controls = [
-    { y: 0, width: .31, depth: .23, shape: "volume" },
-    { y: .12, width: .35, depth: .25, shape: "volume" },
-    { y: .27, width: .31, depth: .23, shape: "waist" },
-    { y: .47, width: .33, depth: .235, shape: "waist" },
-    { y: .7, width: .41, depth: .25, shape: "chest" },
-    { y: .91, width: .47, depth: .255, shape: "shoulder" },
-    { y: 1, width: .37, depth: .21, shape: "shoulder" },
-    { y: 1.055, width: .14, depth: .13, shape: "shoulder" }
-  ];
-  const subdivisions = 5;
-  const rows = [];
-  const catmull = (p0, p1, p2, p3, t) =>
-    .5 * ((2 * p1) + (-p0 + p2) * t +
-      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
-      (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
-  for (let index = 0; index < controls.length - 1; index++) {
-    const previous = controls[Math.max(0, index - 1)];
-    const start = controls[index];
-    const end = controls[index + 1];
-    const next = controls[Math.min(controls.length - 1, index + 2)];
-    for (let step = 0; step < subdivisions; step++) {
-      const t = step / subdivisions;
-      const interpolate = key => catmull(previous[key], start[key], end[key], next[key], t);
-      rows.push({
-        y: start.y + (end.y - start.y) * t,
-        width: interpolate("width"),
-        depth: interpolate("depth"),
-        shape: t < .5 ? start.shape : end.shape
-      });
-    }
-  }
-  rows.push(controls[controls.length - 1]);
-  const radialSegments = 24;
-  const positions = new Float32Array(rows.length * (radialSegments + 1) * 3);
-  const indices = [];
-
-  rows.forEach((row, rowIndex) => {
-    for (let segment = 0; segment <= radialSegments; segment++) {
-      const angle = segment / radialSegments * Math.PI * 2;
-      const offset = (rowIndex * (radialSegments + 1) + segment) * 3;
-      positions[offset] = Math.cos(angle) * (row.width + extra);
-      positions[offset + 1] = row.y;
-      positions[offset + 2] = Math.sin(angle) * (row.depth + extra);
-    }
-  });
-
-  for (let row = 0; row < rows.length - 1; row++) {
-    for (let segment = 0; segment < radialSegments; segment++) {
-      const a = row * (radialSegments + 1) + segment;
-      const b = a + radialSegments + 1;
-      indices.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-
-  return {
-    geometry,
-    update(shape, breathing = 0) {
-      rows.forEach((row, rowIndex) => {
-        const widthFactor = shape[row.shape] || shape.volume;
-        const depthFactor = row.shape === "waist" ? shape.waist
-          : row.shape === "shoulder" || row.shape === "chest" ? shape.chest
-            : shape.volume;
-        for (let segment = 0; segment <= radialSegments; segment++) {
-          const angle = segment / radialSegments * Math.PI * 2;
-          const offset = (rowIndex * (radialSegments + 1) + segment) * 3;
-          const breath = row.shape === "chest" || row.shape === "shoulder" ? breathing : 0;
-          positions[offset] = Math.cos(angle) * (row.width * widthFactor + extra);
-          positions[offset + 1] = row.y;
-          positions[offset + 2] = Math.sin(angle) * (row.depth * depthFactor + extra + breath);
-        }
-      });
-      geometry.attributes.position.needsUpdate = true;
-      geometry.computeVertexNormals();
-    }
-  };
-}
-
-function addMesh(parent, geometry, meshMaterial, position, scale) {
-  const mesh = new THREE.Mesh(geometry, meshMaterial);
-  mesh.position.set(...position);
-  if (scale) mesh.scale.set(...scale);
-  parent.add(mesh);
-  return mesh;
-}
-
-function makeCharacter() {
-  const skin = material("#c99573");
-  const skinLight = material("#d8aa89");
-  const hair = material("#302820");
-  const shirt = material("#547e67");
-  const shirtTrim = material("#b5d5c1", .55);
-  const pants = material("#283a35");
-  const shoes = material("#e4e6df", .64);
-  const eyes = material("#30251e", .38);
-  const backdrop = material("#456b57", .8);
-
-  scene.add(new THREE.HemisphereLight("#edf5ee", "#34463d", 2.15));
-  const keyLight = new THREE.DirectionalLight("#fff5e7", 3.2);
-  keyLight.position.set(-3.2, 5, 4);
-  scene.add(keyLight);
-  const fillLight = new THREE.DirectionalLight("#c9e8d5", 1.45);
-  fillLight.position.set(3, 2.5, 3);
-  scene.add(fillLight);
-  const rimLight = new THREE.DirectionalLight("#fff1dd", 1.2);
-  rimLight.position.set(0, 3, -4);
-  scene.add(rimLight);
-
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(.82, 48), backdrop);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -1.03;
-  floor.scale.set(1.45, .55, 1);
-  scene.add(floor);
-  const groundRing = new THREE.Mesh(
-    new THREE.TorusGeometry(.78, .008, 5, 56),
-    material("#94b6a0", .48, .08)
-  );
-  groundRing.rotation.x = Math.PI / 2;
-  groundRing.position.y = -1.015;
-  groundRing.scale.set(1.45, .55, 1);
-  scene.add(groundRing);
-
-  character = new THREE.Group();
-  character.position.y = -.83;
-  scene.add(character);
-  body = new THREE.Group();
-  character.add(body);
-
-  const pelvis = addMesh(body, new THREE.SphereGeometry(1, 20, 16), pants, [0, .91, 0], [.35, .22, .25]);
-  pelvis.name = "pelvis";
-  const shirtGeometry = createTorsoGeometry(.012);
-  shirtUpdater = shirtGeometry.update;
-  addMesh(body, shirtGeometry.geometry, shirt, [0, .98, 0]);
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(.115, .018, 6, 20), shirtTrim);
-  collar.rotation.x = Math.PI / 2;
-  collar.position.set(0, 1.97, .01);
-  body.add(collar);
-  addMesh(body, new THREE.CylinderGeometry(.085, .105, .18, 14), skin, [0, 2.02, 0]);
-
-  headModel = new THREE.Group();
-  headModel.position.set(0, 2.19, 0);
-  body.add(headModel);
-  addMesh(headModel, new THREE.SphereGeometry(.18, 24, 20), skinLight, [0, 0, 0], [.82, 1.05, .78]);
-  addMesh(headModel, new THREE.SphereGeometry(.145, 18, 14), hair, [0, .115, -.012], [1.01, .68, .9]);
-  addMesh(headModel, new THREE.SphereGeometry(.055, 14, 12), hair, [-.122, .018, -.01], [.7, 1.3, .9]);
-  addMesh(headModel, new THREE.SphereGeometry(.055, 14, 12), hair, [.122, .018, -.01], [.7, 1.3, .9]);
-  for (const side of [-1, 1]) {
-    addMesh(headModel, new THREE.SphereGeometry(.035, 12, 10), skin, [side * .147, -.015, 0], [.56, 1.05, .58]);
-    addMesh(headModel, new THREE.SphereGeometry(.014, 10, 8), eyes, [side * .058, .012, .134], [1, .72, .42]);
-    const brow = addMesh(headModel, new THREE.BoxGeometry(.044, .009, .012), hair, [side * .058, .044, .132]);
-    brow.rotation.z = side * -.08;
-  }
-  addMesh(headModel, new THREE.SphereGeometry(.022, 10, 8), skin, [0, -.024, .142], [.7, .85, .55]);
-  addMesh(headModel, new THREE.SphereGeometry(.045, 12, 10), skin, [0, -.073, .12], [.8, .35, .48]);
-
-  const sleeveGeometry = new THREE.CapsuleGeometry(.105, .31, 4, 10);
-  const forearmGeometry = new THREE.CapsuleGeometry(.075, .33, 4, 10);
-  const handGeometry = new THREE.SphereGeometry(.075, 12, 10);
-  armGroups = [];
-  for (const side of [-1, 1]) {
-    const arm = new THREE.Group();
-    arm.position.set(side * .43, 1.81, 0);
-    arm.rotation.z = side * -.1;
-    body.add(arm);
-    addMesh(arm, sleeveGeometry, shirt, [side * .018, -.22, 0]);
-    const sleeveEdge = new THREE.Mesh(new THREE.TorusGeometry(.079, .008, 5, 16), shirtTrim);
-    sleeveEdge.rotation.x = Math.PI / 2;
-    sleeveEdge.position.set(side * .034, -.38, 0);
-    arm.add(sleeveEdge);
-    const forearm = addMesh(arm, forearmGeometry, skin, [side * .045, -.57, 0]);
-    const hand = addMesh(arm, handGeometry, skinLight, [side * .055, -.82, .005], [.7, 1.18, .8]);
-    armGroups.push({ group: arm, forearm, hand, side });
-  }
-
-  const thighGeometry = new THREE.CapsuleGeometry(.145, .36, 4, 10);
-  const shinGeometry = new THREE.CapsuleGeometry(.105, .4, 4, 10);
-  const shoeGeometry = new THREE.BoxGeometry(.2, .105, .33);
-  legGroups = [];
-  for (const side of [-1, 1]) {
-    const leg = new THREE.Group();
-    leg.position.set(side * .17, .82, 0);
-    body.add(leg);
-    const thigh = addMesh(leg, thighGeometry, pants, [0, -.29, 0]);
-    const shin = addMesh(leg, shinGeometry, pants, [0, -.67, .005]);
-    addMesh(leg, shoeGeometry, shoes, [0, -.96, .07]);
-    legGroups.push({ group: leg, thigh, shin, side });
-  }
-
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(.3, .018, 6, 28), material("#b8a27a", .52, .12));
-  belt.rotation.x = Math.PI / 2;
-  belt.position.set(0, .99, 0);
-  belt.scale.set(1, .76, 1);
-  body.add(belt);
-
-  const emblem = new THREE.Mesh(new THREE.OctahedronGeometry(.055, 0), shirtTrim);
-  emblem.position.set(0, 1.57, .235);
-  body.add(emblem);
-
-  currentShape = { ...targetShape };
-}
+const smoothStep = (start, end, value) => {
+  const t = clamp((value - start) / (end - start), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 function profileShape(profile = {}) {
   const height = Number(profile.heightCm) || 175;
   const currentWeight = Number(profile.currentWeight) || Number(profile.startingWeight) || 72;
   const bmi = currentWeight / ((height / 100) ** 2);
-  const factor = physiqueFactors[profile.physique] || physiqueFactors.average;
+  const physique = physiqueFactors[profile.physique] || physiqueFactors.average;
   const volume = clamp(1 + (bmi - 22) * .012, .88, 1.2);
   const start = Number(profile.startingWeight);
   const target = Number(profile.targetWeight);
@@ -260,11 +61,11 @@ function profileShape(profile = {}) {
 
   return {
     volume: clamp(volume + progressInfluence, .84, 1.24),
-    shoulder: factor.shoulder,
-    chest: factor.chest,
-    arms: factor.arms,
-    waist: clamp(factor.waist + (bmi - 22) * .017 - progressInfluence * .9, .8, 1.28),
-    legs: factor.legs,
+    shoulder: physique.shoulder,
+    chest: physique.chest,
+    arms: physique.arms,
+    waist: clamp(physique.waist + (bmi - 22) * .017 - progressInfluence * .9, .8, 1.28),
+    legs: physique.legs,
     height: clamp(height / 175, .88, 1.12)
   };
 }
@@ -273,13 +74,190 @@ function updateProfile(profile) {
   targetShape = profileShape(profile);
 }
 
+function createMorphTarget(position, name, displacement) {
+  const values = new Float32Array(position.count * 3);
+  const range = morphRanges[name];
+  for (let index = 0; index < position.count; index++) {
+    const point = new THREE.Vector3().fromBufferAttribute(position, index);
+    const delta = displacement(point, range);
+    values[index * 3] = delta.x;
+    values[index * 3 + 1] = delta.y;
+    values[index * 3 + 2] = delta.z;
+  }
+  const attribute = new THREE.Float32BufferAttribute(values, 3);
+  attribute.name = name;
+  return attribute;
+}
+
+function addBodyMorphTargets(mesh) {
+  const geometry = mesh.geometry.clone();
+  const position = geometry.getAttribute("position");
+  const torso = (y, low, high, fade = .12) =>
+    smoothStep(low, low + fade, y) * (1 - smoothStep(high - fade, high, y));
+  const targets = {
+    volume(point, range) {
+      const torsoWeight = torso(point.y, .52, 1.55, .22);
+      const legWeight = torso(point.y, .05, .9, .18);
+      const armWeight = torso(point.y, .78, 1.52, .2) * smoothStep(.31, .48, Math.abs(point.x));
+      const weight = Math.max(torsoWeight, legWeight * .72, armWeight * .7);
+      return new THREE.Vector3(point.x * range * weight, 0, point.z * range * weight);
+    },
+    shoulder(point, range) {
+      const weight = torso(point.y, 1.3, 1.66, .16);
+      return new THREE.Vector3(point.x * range * weight, 0, point.z * range * .48 * weight);
+    },
+    chest(point, range) {
+      const weight = torso(point.y, 1.08, 1.48, .18);
+      return new THREE.Vector3(point.x * range * .35 * weight, 0, point.z * range * 1.3 * weight);
+    },
+    arms(point, range) {
+      const side = Math.sign(point.x);
+      const weight = torso(point.y, .72, 1.55, .2) * smoothStep(.32, .48, Math.abs(point.x));
+      return new THREE.Vector3(
+        side * (Math.abs(point.x) - .42) * range * weight,
+        0,
+        point.z * range * .85 * weight
+      );
+    },
+    waist(point, range) {
+      const weight = torso(point.y, .78, 1.22, .18) * (1 - smoothStep(.34, .56, Math.abs(point.x)));
+      return new THREE.Vector3(point.x * range * weight, 0, point.z * range * weight);
+    },
+    legs(point, range) {
+      const weight = torso(point.y, .04, .92, .17) * (1 - smoothStep(.34, .52, Math.abs(point.x)));
+      const centerX = Math.sign(point.x || 1) * .14;
+      return new THREE.Vector3(
+        (point.x - centerX) * range * weight,
+        0,
+        point.z * range * .8 * weight
+      );
+    }
+  };
+
+  geometry.morphAttributes.position = Object.entries(targets).map(([name, displacement]) =>
+    createMorphTarget(position, name, displacement)
+  );
+  geometry.morphTargetsRelative = true;
+  mesh.geometry = geometry;
+  mesh.updateMorphTargets();
+}
+
+function makeLightsAndStage() {
+  scene.add(new THREE.HemisphereLight("#f4f6ff", "#45564c", 1.7));
+
+  const keyLight = new THREE.DirectionalLight("#fff1df", 3.1);
+  keyLight.position.set(-3.2, 4.5, 4);
+  scene.add(keyLight);
+
+  const fillLight = new THREE.DirectionalLight("#c6e8ff", 1.65);
+  fillLight.position.set(3.2, 2.2, 2.6);
+  scene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight("#f6d5bd", 2);
+  rimLight.position.set(0, 3.2, -3.4);
+  scene.add(rimLight);
+
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(1.05, 64),
+    new THREE.MeshStandardMaterial({ color: "#486755", roughness: .88, metalness: 0 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -1.015;
+  ground.scale.set(1.25, .48, 1);
+  scene.add(ground);
+}
+
+function buildSoftShadow() {
+  const shadowCanvas = document.createElement("canvas");
+  shadowCanvas.width = 128;
+  shadowCanvas.height = 128;
+  const context = shadowCanvas.getContext("2d");
+  const gradient = context.createRadialGradient(64, 64, 8, 64, 64, 62);
+  gradient.addColorStop(0, "rgba(12, 27, 18, .38)");
+  gradient.addColorStop(1, "rgba(12, 27, 18, 0)");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 128, 128);
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.8, 1.1),
+    new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(shadowCanvas),
+      transparent: true,
+      depthWrite: false
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, -1.005, 0);
+  scene.add(shadow);
+}
+
+function fitCharacter(model) {
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  const scale = 2.3 / size.y;
+  model.scale.setScalar(scale);
+  model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+}
+
+function configureCharacter(gltf, hairGltf) {
+  const model = gltf.scene;
+  model.traverse(object => {
+    if (object.isBone) bones.set(object.name, object);
+    if (object.isSkinnedMesh) {
+      object.frustumCulled = false;
+      object.castShadow = false;
+      object.receiveShadow = false;
+      object.skeleton.pose();
+      if (object.name === "SuperHero_Male") bodyMesh = object;
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        if (material?.isMeshStandardMaterial) {
+          material.roughness = clamp(material.roughness || .6, .32, .88);
+          material.metalness = 0;
+          if (material.normalMap) material.normalScale.set(.72, .72);
+          material.needsUpdate = true;
+        }
+      }
+    }
+  });
+  if (!bodyMesh) throw new Error("У моделі не знайдено скінований меш персонажа.");
+
+  const hairMesh = hairGltf.scene.getObjectByName("Hair_SimpleParted");
+  if (!hairMesh?.isSkinnedMesh) throw new Error("У моделі не знайдено скінований меш волосся.");
+  const armature = model.getObjectByName("Armature") || model;
+  const hairBindMatrix = hairMesh.bindMatrix.clone();
+  armature.add(hairMesh);
+  hairMesh.bind(bodyMesh.skeleton, hairBindMatrix);
+  hairMesh.frustumCulled = false;
+  for (const material of Array.isArray(hairMesh.material) ? hairMesh.material : [hairMesh.material]) {
+    if (material?.isMeshStandardMaterial) {
+      material.roughness = .62;
+      material.metalness = 0;
+      if (material.normalMap) material.normalScale.set(.72, .72);
+      material.needsUpdate = true;
+    }
+  }
+
+  addBodyMorphTargets(bodyMesh);
+
+  avatarRoot = new THREE.Group();
+  fitCharacter(model);
+  avatarRoot.add(model);
+  character.add(avatarRoot);
+
+  mixer = new THREE.AnimationMixer(model);
+  const idle = gltf.animations.find(clip => clip.name === "Idle_Loop");
+  if (!idle) throw new Error("У моделі не знайдено цикл анімації спокою.");
+  mixer.clipAction(idle).setLoop(THREE.LoopRepeat, Infinity).play();
+}
+
 function resize() {
   if (!renderer || !canvas) return;
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   if (!width || !height) return;
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
-  renderer.setPixelRatio(pixelRatio);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
@@ -301,6 +279,18 @@ function setIntersecting(nextVisible) {
   updateVisibility();
 }
 
+function applyIdlePose() {
+  bodyMesh.morphTargetInfluences.forEach((value, index) => {
+    const name = bodyMesh.geometry.morphAttributes.position[index].name;
+    const range = morphRanges[name];
+    const profileValue = (currentShape[name] - 1) / range;
+    const breathing = name === "chest" ? Math.sin(animationClock * 2.05) * .025 : 0;
+    bodyMesh.morphTargetInfluences[index] = profileValue + breathing;
+  });
+  avatarRoot.scale.y = currentShape.height;
+  character.position.y = -1 + Math.sin(animationClock * 1.02) * .006;
+}
+
 function animate(timestamp) {
   animationFrame = 0;
   if (!visible || !renderer) return;
@@ -308,27 +298,15 @@ function animate(timestamp) {
     const delta = lastFrameTime ? Math.min((timestamp - lastFrameTime) / 1000, .05) : .033;
     lastFrameTime = timestamp;
     animationClock += delta;
-    const mix = 1 - Math.exp(-delta * 5);
+    mixer?.update(delta);
+    const mix = 1 - Math.exp(-delta * 4.5);
     for (const key of Object.keys(currentShape)) {
       currentShape[key] += (targetShape[key] - currentShape[key]) * mix;
     }
-    const breathing = Math.sin(animationClock * 2.1) * .006;
-    shirtUpdater(currentShape, breathing);
-    body.scale.y = currentShape.height;
-    body.rotation.z = Math.sin(animationClock * .56) * .008;
-    body.position.y = Math.sin(animationClock * 1.05) * .006;
-    headModel.rotation.z = Math.sin(animationClock * .72) * .008;
+    applyIdlePose();
     character.rotation.y += rotationVelocity;
     rotationVelocity *= Math.pow(.92, delta * 60);
     if (Math.abs(rotationVelocity) < .00008) rotationVelocity = 0;
-    armGroups.forEach(({ group, forearm, side }) => {
-      group.rotation.z = side * (-.1 + Math.sin(animationClock * 1.05 + side) * .012);
-      forearm.scale.x = currentShape.arms;
-    });
-    legGroups.forEach(({ thigh, shin }) => {
-      thigh.scale.x = currentShape.legs * currentShape.volume;
-      shin.scale.x = currentShape.legs * currentShape.volume;
-    });
     renderer.render(scene, camera);
   }
   animationFrame = requestAnimationFrame(animate);
@@ -344,27 +322,69 @@ function setRotationFromPointer(event) {
   }
 }
 
+function attachControls() {
+  canvas.addEventListener("pointerdown", event => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    dragging = true;
+    activePointerId = event.pointerId;
+    lastPointerX = event.clientX;
+    rotationVelocity = 0;
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (dragging && event.pointerId === activePointerId) setRotationFromPointer(event);
+  });
+  const finishDrag = event => {
+    if (event.pointerId !== activePointerId) return;
+    dragging = false;
+    activePointerId = null;
+  };
+  canvas.addEventListener("pointerup", finishDrag);
+  canvas.addEventListener("pointercancel", finishDrag);
+  canvas.addEventListener("lostpointercapture", finishDrag);
+  canvas.addEventListener("keydown", event => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      character.rotation.y += event.key === "ArrowLeft" ? -.15 : .15;
+    }
+  });
+  document.getElementById("resetBodyRotation").addEventListener("click", () => {
+    character.rotation.y = 0;
+    rotationVelocity = 0;
+  });
+}
+
 async function initialize() {
   if (!canvas || renderer || initializing) return;
   initializing = true;
   try {
     THREE = await import("./vendor/three.module.min.js");
+    const { GLTFLoader } = await import("./vendor/jsm/loaders/GLTFLoader.js");
     renderer = new THREE.WebGLRenderer({
       canvas,
       alpha: true,
-      antialias: false,
+      antialias: true,
       powerPreference: "low-power"
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.12;
     scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(33, 1, .1, 30);
-    camera.position.set(0, .6, 6);
-    camera.lookAt(0, .1, 0);
-    makeCharacter();
+    camera = new THREE.PerspectiveCamera(31, 1, .1, 30);
+    camera.position.set(0, .2, 5.15);
+    camera.lookAt(0, .12, 0);
+    character = new THREE.Group();
+    scene.add(character);
+    makeLightsAndStage();
+    buildSoftShadow();
+    const loader = new GLTFLoader();
+    const [gltf, hairGltf] = await Promise.all([
+      loader.loadAsync(new URL("./models/quaternius-superhero-male.glb", import.meta.url).href),
+      loader.loadAsync(new URL("./models/quaternius-short-parted-hair.glb", import.meta.url).href)
+    ]);
+    configureCharacter(gltf, hairGltf);
     updateProfile(window.getBodyRpgProfile ? window.getBodyRpgProfile() : {});
+    currentShape = { ...targetShape };
     resize();
 
     resizeObserver = new ResizeObserver(resize);
@@ -374,37 +394,9 @@ async function initialize() {
     }, { threshold: .12 });
     visibilityObserver.observe(canvas);
     document.addEventListener("visibilitychange", updateVisibility);
-
-    canvas.addEventListener("pointerdown", event => {
-      if (event.pointerType === "mouse" && event.button !== 0) return;
-      dragging = true;
-      activePointerId = event.pointerId;
-      lastPointerX = event.clientX;
-      rotationVelocity = 0;
-      canvas.setPointerCapture(event.pointerId);
-    });
-    canvas.addEventListener("pointermove", event => {
-      if (dragging && event.pointerId === activePointerId) setRotationFromPointer(event);
-    });
-    const finishDrag = event => {
-      if (event.pointerId !== activePointerId) return;
-      dragging = false;
-      activePointerId = null;
-    };
-    canvas.addEventListener("pointerup", finishDrag);
-    canvas.addEventListener("pointercancel", finishDrag);
-    canvas.addEventListener("lostpointercapture", finishDrag);
-    canvas.addEventListener("keydown", event => {
-      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-        character.rotation.y += event.key === "ArrowLeft" ? -.15 : .15;
-      }
-    });
-    document.getElementById("resetBodyRotation").addEventListener("click", () => {
-      character.rotation.y = 0;
-      rotationVelocity = 0;
-    });
+    attachControls();
   } catch (error) {
-    console.error("Не вдалося запустити 3D-персонажа:", error);
+    console.error("Не вдалося завантажити 3D-персонажа:", error);
     canvas.classList.add("hidden");
     fallback.classList.remove("hidden");
   } finally {
@@ -420,6 +412,8 @@ window.bodyCharacterScene = {
       rotation: character ? character.rotation.y : 0,
       animationTime: animationClock,
       rendering: visible,
+      model: bodyMesh ? bodyMesh.name : null,
+      skeletonBones: bones.size,
       morph: {
         current: { ...currentShape },
         target: { ...targetShape }
