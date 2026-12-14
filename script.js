@@ -1865,6 +1865,7 @@ document.getElementById("saveBodyMeasurementEdit").addEventListener("click", () 
   measurement.weight = weight;
   measurement.waistCm = waist;
   if (waist !== null && measurement === latestBodyMeasurement()) data.bodyRpg.profile.waistCm = waist;
+  evaluateBodyAchievements();
   closeBodyMeasurementEditor();
   save();
   showToast("Вимірювання оновлено без повторного нарахування XP.");
@@ -1874,6 +1875,7 @@ function deleteBodyMeasurement(id) {
   const measurement = data.bodyRpg.measurements.find(item => item.id === id);
   if (!measurement || !confirm("Видалити це вимірювання? Уже зароблений XP тіла залишиться.")) return;
   data.bodyRpg.measurements = data.bodyRpg.measurements.filter(item => item.id !== id);
+  evaluateBodyAchievements();
   save();
   showToast("Вимірювання видалено.");
 }
