@@ -458,7 +458,20 @@
           <section class="card">
             <div class="card-heading"><div><p class="eyebrow">ВИТРАЧАЙ XP</p><h2>Крамниця винагород</h2></div></div>
             <p class="hint">XP — валюта крамниці. Покупки не знижують твій рівень.</p>
+            <div class="shop-wallet" aria-label="Баланс XP у крамниці">
+              <div><span>Усього зароблено</span><strong><b id="shopTotalXP">0</b> XP</strong></div>
+              <div><span>Доступно для покупок</span><strong><b id="shopAvailableXP">0</b> XP</strong></div>
+            </div>
             <div id="shopList" class="shop-grid"></div>
+            <div class="shop-create">
+              <div class="card-heading"><div><p class="eyebrow">ТВОЇ ІДЕЇ</p><h3>Додати власну винагороду</h3></div></div>
+              <form id="customShopItemForm" class="shop-create-form">
+                <div class="field"><label for="customShopItemName">Що хочеш придбати?</label><input id="customShopItemName" maxlength="60" required placeholder="Наприклад, нова книжка"></div>
+                <div class="field"><label for="customShopItemPrice">Ціна в XP</label><input id="customShopItemPrice" type="number" min="1" max="1000000" step="1" inputmode="numeric" required placeholder="Наприклад, 300"></div>
+                <div class="field shop-create-description"><label for="customShopItemDescription">Опис (необов’язково)</label><input id="customShopItemDescription" maxlength="180" placeholder="Коротко про винагороду"></div>
+                <button class="primary full shop-create-submit" type="submit">Додати до крамниці</button>
+              </form>
+            </div>
           </section>
           <section class="card"><div class="card-heading"><div><p class="eyebrow">ТВОЇ ВИНАГОРОДИ</p><h2>Історія покупок</h2></div></div><div id="purchaseHistory"></div></section>
           <section class="card">
