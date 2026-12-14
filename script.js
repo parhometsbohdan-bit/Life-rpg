@@ -37,6 +37,19 @@ function createDefaultBodyRpg() {
   };
 }
 
+function createDefaultFamilyRpg() {
+  return {
+    tasks: [],
+    goals: [],
+    xp: 0,
+    xpHistory: [],
+    taskClaims: [],
+    completionHistory: [],
+    unlockedAchievements: [],
+    lifetimeCreated: 0
+  };
+}
+
 const defaultData = {
   earned: 0,
   balance: 0,
@@ -52,7 +65,8 @@ const defaultData = {
   expenseCategories: [...DEFAULT_CATEGORIES],
   target: 6000,
   capitalXPLevel: null,
-  bodyRpg: createDefaultBodyRpg()
+  bodyRpg: createDefaultBodyRpg(),
+  familyRpg: createDefaultFamilyRpg()
 };
 
 let data = loadData();
@@ -113,10 +127,95 @@ function normalizeBodyRpg(value) {
   };
 }
 
+function normalizeFamilyRpg(value) {
+  const defaults = createDefaultFamilyRpg();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return defaults;
+
+  const stringValue = (item, fallback = "") =>
+    typeof item === "string" ? item.slice(0, 500) : fallback;
+  const tasks = Array.isArray(value.tasks)
+    ? value.tasks.filter(item =>
+      item && typeof item.id === "string" && typeof item.title === "string"
+    ).map(item => ({
+      id: item.id,
+      title: stringValue(item.title).trim(),
+      description: stringValue(item.description),
+      category: ["home", "shopping", "cats", "rest", "health", "other"].includes(item.category)
+        ? item.category
+        : "other",
+      assignee: ["me", "partner", "together"].includes(item.assignee) ? item.assignee : "me",
+      priority: ["low", "normal", "high", "epic"].includes(item.priority) ? item.priority : "normal",
+      dueDate: stringValue(item.dueDate),
+      createdAt: stringValue(item.createdAt, new Date().toISOString()),
+      completedAt: item.completedAt ? stringValue(item.completedAt) : null
+    })).filter(item => item.title)
+    : [];
+  const goals = Array.isArray(value.goals)
+    ? value.goals.filter(item => item && typeof item.id === "string" && typeof item.title === "string")
+      .map(item => ({
+        id: item.id,
+        title: stringValue(item.title).trim(),
+        description: stringValue(item.description),
+        targetDate: stringValue(item.targetDate),
+        progress: Math.max(0, Number(item.progress) || 0),
+        target: Math.max(1, Number(item.target) || 1),
+        createdAt: stringValue(item.createdAt, new Date().toISOString()),
+        completedAt: item.completedAt ? stringValue(item.completedAt) : null
+      })).filter(item => item.title)
+    : [];
+  const xpHistory = Array.isArray(value.xpHistory)
+    ? value.xpHistory.filter(item =>
+      item && typeof item.id === "string" && Number.isFinite(Number(item.amount)) &&
+      Number(item.amount) > 0
+    ).map(item => ({
+      id: item.id,
+      amount: Number(item.amount),
+      label: stringValue(item.label, "Сімейне завдання"),
+      date: stringValue(item.date, new Date().toISOString())
+    }))
+    : [];
+  const completionHistory = Array.isArray(value.completionHistory)
+    ? value.completionHistory.filter(item =>
+      item && typeof item.id === "string" && typeof item.title === "string" &&
+      typeof item.completedAt === "string" && !Number.isNaN(new Date(item.completedAt).getTime())
+    ).map(item => ({
+      id: item.id,
+      title: stringValue(item.title).trim(),
+      assignee: ["me", "partner", "together"].includes(item.assignee) ? item.assignee : "me",
+      category: ["home", "shopping", "cats", "rest", "health", "other"].includes(item.category)
+        ? item.category
+        : "other",
+      priority: ["low", "normal", "high", "epic"].includes(item.priority) ? item.priority : "normal",
+      completedAt: item.completedAt,
+      xp: Math.max(0, Number(item.xp) || 0)
+    })).filter(item => item.title)
+    : [];
+
+  return {
+    tasks,
+    goals,
+    xp: Number.isFinite(Number(value.xp)) ? Math.max(0, Number(value.xp)) : 0,
+    xpHistory,
+    taskClaims: Array.isArray(value.taskClaims)
+      ? [...new Set(value.taskClaims.filter(item => typeof item === "string"))]
+      : [],
+    completionHistory,
+    unlockedAchievements: Array.isArray(value.unlockedAchievements)
+      ? [...new Set(value.unlockedAchievements.filter(item => typeof item === "string"))]
+      : [],
+    lifetimeCreated: Math.max(
+      new Set([...tasks.map(item => item.id), ...completionHistory.map(item => item.id)]).size,
+      Number.isInteger(Number(value.lifetimeCreated)) ? Number(value.lifetimeCreated) : tasks.length
+    )
+  };
+}
+
 function loadData() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (!saved || typeof saved !== "object") return { ...defaultData };
+    if (!saved || typeof saved !== "object") {
+      return { ...defaultData, familyRpg: createDefaultFamilyRpg() };
+    }
 
     const merged = { ...defaultData, ...saved };
 
@@ -127,6 +226,7 @@ function loadData() {
 
     if (!merged.daily || typeof merged.daily !== "object") merged.daily = {};
     merged.bodyRpg = normalizeBodyRpg(merged.bodyRpg);
+    merged.familyRpg = normalizeFamilyRpg(merged.familyRpg);
 
     merged.expenseCategories = [
       ...new Set([...DEFAULT_CATEGORIES, ...merged.expenseCategories])
@@ -141,7 +241,7 @@ function loadData() {
     return merged;
   } catch (error) {
     console.error("Помилка завантаження даних:", error);
-    return { ...defaultData };
+    return { ...defaultData, familyRpg: createDefaultFamilyRpg() };
   }
 }
 
@@ -286,6 +386,7 @@ function openTab(tabName) {
   if (tabName === "finance") renderFinance();
   if (tabName === "statistics") renderStatistics();
   if (tabName === "body") renderBodyRpg();
+  if (tabName === "family") renderFamilyRpg();
   if (button) button.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
@@ -2163,6 +2264,7 @@ document.getElementById("importFile").addEventListener("change", event => {
 
       if (!normalized.daily || typeof normalized.daily !== "object") normalized.daily = {};
       normalized.bodyRpg = normalizeBodyRpg(imported.bodyRpg);
+      normalized.familyRpg = normalizeFamilyRpg(imported.familyRpg);
 
       normalized.expenseCategories = [
         ...new Set([...DEFAULT_CATEGORIES, ...normalized.expenseCategories])
@@ -2201,7 +2303,8 @@ document.getElementById("reset").addEventListener("click", () => {
     loans: [],
     expenseCategories: [...DEFAULT_CATEGORIES],
     capitalXPLevel: 0,
-    bodyRpg: createDefaultBodyRpg()
+    bodyRpg: createDefaultBodyRpg(),
+    familyRpg: createDefaultFamilyRpg()
   };
 
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -2241,6 +2344,413 @@ function activityStreak() {
   }
 
   return streak;
+}
+
+// ---------- СІМЕЙНІ ЗАВДАННЯ, ЦІЛІ ТА XP ----------
+
+const FAMILY_ASSIGNEES = {
+  me: "Я",
+  partner: "Дівчина",
+  together: "Разом"
+};
+const FAMILY_CATEGORIES = {
+  home: "Дім",
+  shopping: "Покупки",
+  cats: "Киці",
+  rest: "Відпочинок",
+  health: "Здоров’я",
+  other: "Інше"
+};
+const FAMILY_PRIORITIES = { low: 10, normal: 20, high: 30, epic: 40 };
+const FAMILY_ACHIEVEMENTS = [
+  { id: "first-task", icon: "🌱", title: "Перший спільний крок", description: "Виконайте першу сімейну справу.", unlock: family => family.completionHistory.length >= 1 },
+  { id: "ten-tasks", icon: "🧹", title: "Команда злагоджена", description: "Разом виконано 10 справ.", unlock: family => family.completionHistory.length >= 10 },
+  { id: "fifty-tasks", icon: "🏡", title: "Дім, де все вдається", description: "Разом виконано 50 справ.", unlock: family => family.completionHistory.length >= 50 },
+  { id: "hundred-tasks", icon: "🏆", title: "Непереможна команда", description: "Разом виконано 100 справ.", unlock: family => family.completionHistory.length >= 100 },
+  { id: "first-together", icon: "🤝", title: "Пліч-о-пліч", description: "Виконайте першу спільну задачу.", unlock: family => family.completionHistory.some(item => item.assignee === "together") },
+  { id: "week-streak", icon: "📅", title: "Тиждень турботи", description: "Підтримуйте сімейну серію сім днів поспіль.", unlock: family => familyTaskStreak(family) >= 7 },
+  { id: "level-five", icon: "✨", title: "Сімейний рівень 5", description: "Накопичте 400 сімейного XP.", unlock: family => Math.floor(family.xp / 100) + 1 >= 5 },
+  { id: "level-ten", icon: "🌟", title: "Сімейний рівень 10", description: "Накопичте 900 сімейного XP.", unlock: family => Math.floor(family.xp / 100) + 1 >= 10 },
+  { id: "first-goal", icon: "🎯", title: "Спільна мрія", description: "Досягніть першої спільної цілі.", unlock: family => family.goals.some(goal => goal.completedAt) }
+];
+
+function familyDateKey(value = new Date()) {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function familyTaskStreak(family = data.familyRpg) {
+  const days = [...new Set(family.completionHistory
+    .map(item => familyDateKey(item.completedAt))
+    .filter(Boolean))].sort().reverse();
+  if (!days.length) return 0;
+  const today = familyDateKey();
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (days[0] !== today && days[0] !== familyDateKey(yesterday)) return 0;
+  let streak = 0;
+  const expected = new Date(`${days[0]}T12:00:00`);
+  for (const day of days) {
+    if (familyDateKey(expected) !== day) break;
+    streak++;
+    expected.setDate(expected.getDate() - 1);
+  }
+  return streak;
+}
+
+function familyUnlockAchievements() {
+  const family = data.familyRpg;
+  const unlocked = new Set(family.unlockedAchievements);
+  for (const achievement of FAMILY_ACHIEVEMENTS) {
+    if (!unlocked.has(achievement.id) && achievement.unlock(family)) {
+      family.unlockedAchievements.push(achievement.id);
+      unlocked.add(achievement.id);
+    }
+  }
+}
+
+function familyTaskSignature(task) {
+  const normalizedTitle = task.title.trim().toLocaleLowerCase("uk-UA").replace(/\s+/g, " ");
+  return `signature:${normalizedTitle}`;
+}
+
+function awardFamilyTaskXP(task) {
+  const family = data.familyRpg;
+  const idClaim = `task:${task.id}`;
+  const signatureClaim = familyTaskSignature(task);
+  const legacyDayClaim = `same-day:${familyDateKey()}:${task.title.trim().toLocaleLowerCase("uk-UA").replace(/\s+/g, " ")}:${task.assignee}:${task.category}`;
+  if (
+    family.taskClaims.includes(idClaim) ||
+    family.taskClaims.includes(signatureClaim) ||
+    family.taskClaims.includes(legacyDayClaim)
+  ) return 0;
+
+  const baseXp = FAMILY_PRIORITIES[task.priority] || FAMILY_PRIORITIES.normal;
+  const amount = baseXp;
+  family.taskClaims.push(idClaim, signatureClaim, legacyDayClaim);
+
+  family.xp += amount;
+  family.xpHistory.push({
+    id: idClaim,
+    amount,
+    label: task.title,
+    date: task.completedAt || new Date().toISOString()
+  });
+  return amount;
+}
+
+function familyFormatDate(value) {
+  if (!value) return "Без терміну";
+  const date = new Date(`${value}T12:00:00`);
+  return Number.isNaN(date.getTime())
+    ? "Без терміну"
+    : date.toLocaleDateString("uk-UA", { day: "numeric", month: "short" });
+}
+
+function familyCompleteTask(task) {
+  if (!task || task.completedAt) return;
+  task.completedAt = new Date().toISOString();
+  const xp = awardFamilyTaskXP(task);
+  data.familyRpg.completionHistory.push({
+    id: task.id,
+    title: task.title,
+    assignee: task.assignee,
+    category: task.category,
+    priority: task.priority,
+    completedAt: task.completedAt,
+    xp
+  });
+  familyUnlockAchievements();
+  save();
+  showToast(xp
+    ? `Справу виконано! +${xp} сімейного XP`
+    : "Справу виконано! XP за завдання з такою самою назвою вже було нараховано.");
+}
+
+function familyEditTask(task) {
+  document.getElementById("familyTaskId").value = task.id;
+  document.getElementById("familyTaskTitle").value = task.title;
+  document.getElementById("familyTaskDescription").value = task.description;
+  document.getElementById("familyTaskAssignee").value = task.assignee;
+  document.getElementById("familyTaskCategory").value = task.category;
+  document.getElementById("familyTaskPriority").value = task.priority;
+  document.getElementById("familyTaskDueDate").value = task.dueDate;
+  document.getElementById("familyTaskFormHeading").textContent = task.completedAt
+    ? "Змінити виконану справу"
+    : "Редагувати сімейну справу";
+  document.getElementById("saveFamilyTask").textContent = "Зберегти зміни";
+  document.getElementById("cancelFamilyTaskEdit").classList.remove("hidden");
+  document.getElementById("familyTaskTitle").focus();
+  document.getElementById("familyTaskForm").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function familyResetTaskForm() {
+  document.getElementById("familyTaskForm").reset();
+  document.getElementById("familyTaskId").value = "";
+  document.getElementById("familyTaskFormHeading").textContent = "Нова сімейна справа";
+  document.getElementById("saveFamilyTask").textContent = "Додати справу";
+  document.getElementById("cancelFamilyTaskEdit").classList.add("hidden");
+}
+
+document.getElementById("familyTaskForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const id = document.getElementById("familyTaskId").value;
+  const fields = {
+    title: document.getElementById("familyTaskTitle").value.trim(),
+    description: document.getElementById("familyTaskDescription").value.trim(),
+    assignee: document.getElementById("familyTaskAssignee").value,
+    category: document.getElementById("familyTaskCategory").value,
+    priority: document.getElementById("familyTaskPriority").value,
+    dueDate: document.getElementById("familyTaskDueDate").value
+  };
+  if (!fields.title ||
+      !Object.prototype.hasOwnProperty.call(FAMILY_ASSIGNEES, fields.assignee) ||
+      !Object.prototype.hasOwnProperty.call(FAMILY_CATEGORIES, fields.category) ||
+      !Object.prototype.hasOwnProperty.call(FAMILY_PRIORITIES, fields.priority)) {
+    showToast("Перевір назву, виконавця, категорію та пріоритет.");
+    return;
+  }
+
+  if (id) {
+    const task = data.familyRpg.tasks.find(item => item.id === id);
+    if (!task) {
+      showToast("Цю сімейну справу вже видалено.");
+      familyResetTaskForm();
+      return;
+    }
+    Object.assign(task, fields);
+    familyResetTaskForm();
+    save();
+    showToast("Справу оновлено без повторного нарахування XP.");
+    return;
+  }
+
+  data.familyRpg.tasks.push({
+    id: crypto.randomUUID(),
+    ...fields,
+    createdAt: new Date().toISOString(),
+    completedAt: null
+  });
+  data.familyRpg.lifetimeCreated++;
+  familyResetTaskForm();
+  save();
+  showToast("Сімейну справу додано.");
+});
+
+document.getElementById("cancelFamilyTaskEdit").addEventListener("click", familyResetTaskForm);
+document.getElementById("familyTaskFilter").addEventListener("change", renderFamilyTasks);
+document.getElementById("familyStatsFrom").addEventListener("change", renderFamilyRpg);
+document.getElementById("familyStatsTo").addEventListener("change", renderFamilyRpg);
+document.getElementById("familyTaskList").addEventListener("click", event => {
+  const button = event.target.closest("[data-family-task-action]");
+  if (!button) return;
+  const task = data.familyRpg.tasks.find(item => item.id === button.dataset.taskId);
+  if (!task) return;
+  switch (button.dataset.familyTaskAction) {
+    case "complete":
+      familyCompleteTask(task);
+      break;
+    case "edit":
+      familyEditTask(task);
+      break;
+    case "delete":
+      if (!confirm("Видалити цю сімейну справу? Уже зароблений сімейний XP залишиться.")) return;
+      data.familyRpg.tasks = data.familyRpg.tasks.filter(item => item.id !== task.id);
+      if (document.getElementById("familyTaskId").value === task.id) familyResetTaskForm();
+      save();
+      showToast("Справу видалено.");
+      break;
+  }
+});
+
+document.getElementById("familyGoalForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const title = document.getElementById("familyGoalTitle").value.trim();
+  const description = document.getElementById("familyGoalDescription").value.trim();
+  const target = Number(document.getElementById("familyGoalTarget").value);
+  if (!title || !Number.isInteger(target) || target < 1 || target > 10000) {
+    showToast("Вкажи назву цілі та кількість кроків від 1 до 10 000.");
+    return;
+  }
+  data.familyRpg.goals.push({
+    id: crypto.randomUUID(),
+    title,
+    description,
+    target,
+    progress: 0,
+    targetDate: document.getElementById("familyGoalDate").value,
+    createdAt: new Date().toISOString(),
+    completedAt: null
+  });
+  event.currentTarget.reset();
+  document.getElementById("familyGoalTarget").value = 10;
+  save();
+  showToast("Спільну ціль створено.");
+});
+
+document.getElementById("familyGoalList").addEventListener("click", event => {
+  const button = event.target.closest("[data-family-goal-action]");
+  if (!button) return;
+  const goal = data.familyRpg.goals.find(item => item.id === button.dataset.goalId);
+  if (!goal) return;
+  if (button.dataset.familyGoalAction === "step" && !goal.completedAt) {
+    goal.progress = Math.min(goal.target, goal.progress + 1);
+  } else if (button.dataset.familyGoalAction === "complete" && !goal.completedAt) {
+    goal.progress = goal.target;
+    goal.completedAt = new Date().toISOString();
+    familyUnlockAchievements();
+  } else if (button.dataset.familyGoalAction === "delete") {
+    if (!confirm("Видалити цю сімейну ціль?")) return;
+    data.familyRpg.goals = data.familyRpg.goals.filter(item => item.id !== goal.id);
+  } else {
+    return;
+  }
+  save();
+});
+
+function renderFamilyTasks() {
+  const container = document.getElementById("familyTaskList");
+  const filter = document.getElementById("familyTaskFilter").value;
+  const today = familyDateKey();
+  let tasks = [...data.familyRpg.tasks];
+  if (filter === "completed") tasks = tasks.filter(task => task.completedAt);
+  else if (filter === "overdue") {
+    tasks = tasks.filter(task => !task.completedAt && task.dueDate && task.dueDate < today);
+  } else if (filter !== "all") tasks = tasks.filter(task => task.assignee === filter && !task.completedAt);
+  if (filter === "all" || ["me", "partner", "together", "overdue"].includes(filter)) {
+    tasks = tasks.filter(task => !task.completedAt);
+  }
+  tasks.sort((a, b) => {
+    if (Boolean(a.completedAt) !== Boolean(b.completedAt)) return Number(Boolean(a.completedAt)) - Number(Boolean(b.completedAt));
+    if (!a.dueDate) return b.dueDate ? 1 : 0;
+    if (!b.dueDate) return -1;
+    return a.dueDate.localeCompare(b.dueDate);
+  });
+  container.innerHTML = tasks.length ? tasks.map(task => {
+    const overdue = !task.completedAt && task.dueDate && task.dueDate < today;
+    return `
+      <article class="family-task ${task.completedAt ? "is-complete" : ""} ${overdue ? "is-overdue" : ""}">
+        <div class="family-task-main">
+          <div class="family-task-title-row"><span class="family-task-priority priority-${task.priority}"></span><h3>${escapeHTML(task.title)}</h3></div>
+          ${task.description ? `<p>${escapeHTML(task.description)}</p>` : ""}
+          <div class="family-task-meta"><span>${escapeHTML(FAMILY_ASSIGNEES[task.assignee])}</span><span>${escapeHTML(FAMILY_CATEGORIES[task.category])}</span><span class="${overdue ? "overdue-label" : ""}">${task.dueDate ? `${overdue ? "Прострочено · " : "До "}${familyFormatDate(task.dueDate)}` : "Без терміну"}</span>${task.completedAt ? `<span>Виконано ${familyFormatDate(familyDateKey(task.completedAt))}</span>` : ""}</div>
+        </div>
+        <div class="family-task-actions">
+          ${!task.completedAt ? `<button type="button" class="family-complete-button" data-family-task-action="complete" data-task-id="${escapeHTML(task.id)}">Готово</button>` : `<span class="family-done-mark" aria-label="Виконано">✓</span>`}
+          <button type="button" class="family-icon-action" data-family-task-action="edit" data-task-id="${escapeHTML(task.id)}" aria-label="Редагувати справу">Змінити</button>
+          <button type="button" class="family-icon-action remove" data-family-task-action="delete" data-task-id="${escapeHTML(task.id)}" aria-label="Видалити справу">Видалити</button>
+        </div>
+      </article>`;
+  }).join("") : `<div class="empty">${filter === "overdue" ? "Прострочених справ немає." : filter === "completed" ? "Виконані справи з’являться тут." : "Поки немає сімейних справ для цього фільтра."}</div>`;
+}
+
+function renderFamilyGoals() {
+  const container = document.getElementById("familyGoalList");
+  const goals = [...data.familyRpg.goals].sort((a, b) =>
+    Number(Boolean(a.completedAt)) - Number(Boolean(b.completedAt))
+  );
+  container.innerHTML = goals.length ? goals.map(goal => {
+    const percent = Math.min(100, Math.round(goal.progress / goal.target * 100));
+    return `
+      <article class="family-goal ${goal.completedAt ? "is-complete" : ""}">
+        <div class="family-goal-heading"><div><h3>${escapeHTML(goal.title)}</h3>${goal.description ? `<p>${escapeHTML(goal.description)}</p>` : ""}</div><span>${goal.completedAt ? "Досягнуто" : `${percent}%`}</span></div>
+        ${goal.targetDate ? `<small>Бажана дата: ${familyFormatDate(goal.targetDate)}</small>` : ""}
+        <div class="progress-track family-goal-track"><div style="width:${percent}%"></div></div>
+        <div class="family-goal-actions"><span>${goal.progress} / ${goal.target} кроків</span><div>${!goal.completedAt ? `<button type="button" data-family-goal-action="step" data-goal-id="${escapeHTML(goal.id)}">＋ Крок</button><button type="button" data-family-goal-action="complete" data-goal-id="${escapeHTML(goal.id)}">Позначити досягнутою</button>` : ""}<button type="button" class="remove" data-family-goal-action="delete" data-goal-id="${escapeHTML(goal.id)}">Видалити</button></div></div>
+      </article>`;
+  }).join("") : `<div class="empty">Створіть першу ціль, до якої рухатиметеся разом.</div>`;
+}
+
+function renderFamilyRpg() {
+  const family = data.familyRpg;
+  familyUnlockAchievements();
+  const level = Math.floor(family.xp / 100) + 1;
+  const xpInLevel = family.xp % 100;
+  const history = family.completionHistory;
+  const today = familyDateKey();
+  const weekStart = new Date();
+  weekStart.setHours(0, 0, 0, 0);
+  const weekDay = (weekStart.getDay() + 6) % 7;
+  weekStart.setDate(weekStart.getDate() - weekDay);
+  const weekStartKey = familyDateKey(weekStart);
+  const completedToday = history.filter(item => familyDateKey(item.completedAt) === today).length;
+  const completedWeek = history.filter(item => familyDateKey(item.completedAt) >= weekStartKey).length;
+  const completedMonth = history.filter(item => familyDateKey(item.completedAt).slice(0, 7) === today.slice(0, 7)).length;
+  const statsFrom = document.getElementById("familyStatsFrom").value;
+  const statsTo = document.getElementById("familyStatsTo").value;
+  const validStatsRange = !statsFrom || !statsTo || statsFrom <= statsTo;
+  const periodHistory = validStatsRange ? history.filter(item => {
+    const date = familyDateKey(item.completedAt);
+    return (!statsFrom || date >= statsFrom) && (!statsTo || date <= statsTo);
+  }) : [];
+  const completedByMe = periodHistory.filter(item => item.assignee === "me").length;
+  const completedByPartner = periodHistory.filter(item => item.assignee === "partner").length;
+  const completedTogether = periodHistory.filter(item => item.assignee === "together").length;
+  const periodXp = family.xpHistory
+    .filter(item => {
+      const date = familyDateKey(item.date);
+      return validStatsRange && (!statsFrom || date >= statsFrom) && (!statsTo || date <= statsTo);
+    })
+    .reduce((sum, item) => sum + item.amount, 0);
+  const completionRate = family.lifetimeCreated
+    ? Math.min(100, Math.round(history.length / family.lifetimeCreated * 100))
+    : 0;
+  const streak = familyTaskStreak();
+  const statCards = [
+    ["Сьогодні", completedToday, "справ"],
+    ["Цього тижня", completedWeek, "справ"],
+    ["Цього місяця", completedMonth, "справ"],
+    ["За період", periodHistory.length, "виконано"],
+    ["Я", completedByMe, "за період"],
+    ["Дівчина", completedByPartner, "за період"],
+    ["Разом", completedTogether, "за період"],
+    ["Сімейний XP", periodXp, "за період"],
+    ["Виконання", `${completionRate}%`, `${history.length} із ${family.lifetimeCreated}`],
+    ["Серія", streak, streak === 1 ? "день поспіль" : "днів поспіль"]
+  ];
+
+  document.getElementById("familyLevel").textContent = level;
+  document.getElementById("familyXpTotal").textContent = `${family.xp} XP`;
+  document.getElementById("familyXpLabel").textContent = `${xpInLevel} / 100 XP до рівня ${level + 1}`;
+  document.getElementById("familyTaskCount").textContent = `${history.length} ${history.length === 1 ? "справу виконано" : "справ виконано"}`;
+  document.getElementById("familyXpBar").style.width = `${xpInLevel}%`;
+  document.getElementById("familyStatsGrid").innerHTML = statCards.map(([label, value, note]) => `
+    <article class="family-stat-card"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong><small>${escapeHTML(note)}</small></article>
+  `).join("");
+  const weekDays = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setHours(12, 0, 0, 0);
+    date.setDate(date.getDate() - (6 - index));
+    const key = familyDateKey(date);
+    return {
+      key,
+      label: date.toLocaleDateString("uk-UA", { weekday: "short" }).replace(".", ""),
+      count: history.filter(item => familyDateKey(item.completedAt) === key).length
+    };
+  });
+  const maxDayCount = Math.max(1, ...weekDays.map(day => day.count));
+  document.getElementById("familyWeekChart").innerHTML = weekDays.map(day => `
+    <div class="family-week-day" aria-label="${escapeHTML(day.label)}: ${day.count} справ">
+      <strong>${day.count || ""}</strong><i style="height:${Math.max(4, Math.round(day.count / maxDayCount * 58))}px"></i><span>${escapeHTML(day.label)}</span>
+    </div>
+  `).join("");
+  renderFamilyTasks();
+  renderFamilyGoals();
+
+  const unlocked = new Set(family.unlockedAchievements);
+  document.getElementById("familyAchievements").innerHTML = FAMILY_ACHIEVEMENTS.map(item => {
+    const isUnlocked = unlocked.has(item.id);
+    return `<article class="family-achievement ${isUnlocked ? "unlocked" : "locked"}"><span aria-hidden="true">${isUnlocked ? item.icon : "🔒"}</span><div><strong>${escapeHTML(item.title)}</strong><small>${escapeHTML(item.description)}</small></div></article>`;
+  }).join("");
+
+  const recent = [...history].sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt)).slice(0, 20);
+  document.getElementById("familyCompletionHistory").innerHTML = recent.length
+    ? recent.map(item => `<div class="family-history-row"><div><strong>${escapeHTML(item.title)}</strong><small>${escapeHTML(FAMILY_ASSIGNEES[item.assignee] || "Я")} · ${escapeHTML(FAMILY_CATEGORIES[item.category] || "Інше")} · ${new Date(item.completedAt).toLocaleDateString("uk-UA")}</small></div><b>${item.xp ? `+${item.xp} XP` : "Виконано"}</b></div>`).join("")
+    : `<div class="empty">Тут з’являтимуться ваші виконані сімейні справи.</div>`;
+  window.familyBodyProfile = bodyCharacterProfile;
+  if (window.familyScene) window.familyScene.update(bodyCharacterProfile());
 }
 
 // ---------- ГОЛОВНИЙ РЕНДЕР ----------
@@ -2341,6 +2851,7 @@ function render() {
   renderMilestones();
   renderFinance();
   renderBodyRpg();
+  renderFamilyRpg();
 }
 
 // ---------- ЗАПУСК ----------

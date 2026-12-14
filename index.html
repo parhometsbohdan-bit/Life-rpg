@@ -40,6 +40,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M8 21v-5l-2-3 2-5h8l2 5-2 3v5M8 11h8M9 21h6"/></svg>
           <span>Персонаж</span>
         </button>
+        <button class="tab" type="button" data-tab="family">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Сім’я</span>
+        </button>
         <button class="tab" type="button" data-tab="profile">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></svg>
           <span>Профіль</span>
@@ -371,6 +375,83 @@
           </section>
         </section>
 
+        <section id="family" class="page hidden">
+          <div class="page-heading"><div><p class="eyebrow">НАША ПРИГОДА</p><h1>Сім’я</h1><p class="page-description">Спільні справи, маленькі перемоги й час одне для одного.</p></div></div>
+
+          <section class="family-scene-card" aria-labelledby="familySceneHeading">
+            <div class="family-scene-heading">
+              <div><p class="eyebrow">НАША КОМАНДА</p><h2 id="familySceneHeading">Разом удома</h2><p>Двоє людей і дві киці — одна пригода.</p></div>
+              <span class="family-scene-mark" aria-hidden="true">✦</span>
+            </div>
+            <div class="family-scene-wrap">
+              <canvas id="familySceneCanvas" aria-label="Об'ємна сцена сім'ї. Проведи пальцем або перетягни мишею, щоб обертати." tabindex="0"></canvas>
+              <div id="familySceneFallback" class="family-scene-fallback hidden" role="status">Не вдалося завантажити 3D-сцену. Перевір консоль браузера.</div>
+            </div>
+            <div class="family-scene-controls"><span>↔ Проведи, щоб оглянути сцену</span><button id="resetFamilyScene" class="secondary" type="button">Повернути спереду</button></div>
+            <div class="family-xp-panel">
+              <div class="family-xp-heading"><div><span>РІВЕНЬ СІМ’Ї</span><strong id="familyLevel">1</strong></div><div><span>СПІЛЬНИЙ XP</span><strong id="familyXpTotal">0 XP</strong></div></div>
+              <div class="progress-label"><span id="familyXpLabel">0 / 100 XP до рівня 2</span><strong id="familyTaskCount">0 справ виконано</strong></div>
+              <div class="progress-track family-xp-track"><div id="familyXpBar"></div></div>
+            </div>
+          </section>
+
+          <section class="card family-statistics-card">
+            <div class="card-heading"><div><p class="eyebrow">НАШ ПРОГРЕС</p><h2>Статистика сім’ї</h2></div></div>
+            <div class="family-stats-date-filter">
+              <div class="field"><label for="familyStatsFrom">Від дати</label><input id="familyStatsFrom" type="date"></div>
+              <div class="field"><label for="familyStatsTo">До дати</label><input id="familyStatsTo" type="date"></div>
+            </div>
+            <div class="family-stats-grid" id="familyStatsGrid" aria-label="Сімейна статистика"></div>
+            <div class="family-week-chart-wrap"><h3>Активність за останні 7 днів</h3><div id="familyWeekChart" class="family-week-chart" role="img" aria-label="Виконані сімейні справи за останні сім днів"></div></div>
+          </section>
+
+          <section class="card family-tasks-card">
+            <div class="card-heading"><div><p class="eyebrow">СПІЛЬНИЙ СПИСОК</p><h2 id="familyTaskFormHeading">Нова сімейна справа</h2></div><span class="card-mark" aria-hidden="true">✓</span></div>
+            <form id="familyTaskForm">
+              <input id="familyTaskId" type="hidden">
+              <div class="field"><label for="familyTaskTitle">Назва справи</label><input id="familyTaskTitle" maxlength="100" required placeholder="Наприклад, приготувати вечерю"></div>
+              <div class="field"><label for="familyTaskDescription">Опис</label><textarea id="familyTaskDescription" rows="2" maxlength="500" placeholder="Деталі, список або нотатка"></textarea></div>
+              <div class="family-form-grid">
+                <div class="field"><label for="familyTaskAssignee">Для кого</label><select id="familyTaskAssignee"><option value="me">Я</option><option value="partner">Дівчина</option><option value="together">Разом</option></select></div>
+                <div class="field"><label for="familyTaskCategory">Категорія</label><select id="familyTaskCategory"><option value="home">Дім</option><option value="shopping">Покупки</option><option value="cats">Киці</option><option value="rest">Відпочинок</option><option value="health">Здоров’я</option><option value="other">Інше</option></select></div>
+                <div class="field"><label for="familyTaskPriority">Пріоритет</label><select id="familyTaskPriority"><option value="low">Невеликий · 10 XP</option><option value="normal" selected>Звичайний · 20 XP</option><option value="high">Важливий · 30 XP</option><option value="epic">Велика справа · 40 XP</option></select></div>
+                <div class="field"><label for="familyTaskDueDate">Виконати до</label><input id="familyTaskDueDate" type="date"></div>
+              </div>
+              <div class="button-row"><button id="saveFamilyTask" class="primary" type="submit">Додати справу</button><button id="cancelFamilyTaskEdit" class="secondary hidden" type="button">Скасувати редагування</button></div>
+            </form>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ПЛАН НА КОЖЕН ДЕНЬ</p><h2>Сімейні завдання</h2></div></div>
+            <div class="field family-filter"><label for="familyTaskFilter">Показати</label><select id="familyTaskFilter"><option value="all">Усі задачі</option><option value="me">Мої</option><option value="partner">Дівчини</option><option value="together">Спільні</option><option value="completed">Виконані</option><option value="overdue">Прострочені</option></select></div>
+            <div id="familyTaskList" class="family-task-list"></div>
+          </section>
+
+          <section class="card family-goals-card">
+            <div class="card-heading"><div><p class="eyebrow">СПІЛЬНИЙ КУРС</p><h2>Наші цілі</h2></div><span class="card-mark" aria-hidden="true">◎</span></div>
+            <form id="familyGoalForm">
+              <div class="field"><label for="familyGoalTitle">Назва цілі</label><input id="familyGoalTitle" maxlength="100" required placeholder="Наприклад, тренуватися разом"></div>
+              <div class="field"><label for="familyGoalDescription">Що допоможе її досягти?</label><input id="familyGoalDescription" maxlength="300" placeholder="Короткий опис"></div>
+              <div class="family-form-grid">
+                <div class="field"><label for="familyGoalTarget">Скільки кроків</label><input id="familyGoalTarget" type="number" min="1" max="10000" value="10" required></div>
+                <div class="field"><label for="familyGoalDate">Бажана дата</label><input id="familyGoalDate" type="date"></div>
+              </div>
+              <button class="primary full" type="submit">Створити спільну ціль</button>
+            </form>
+            <div id="familyGoalList" class="family-goal-list"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">НАШІ ПЕРЕМОГИ</p><h2>Досягнення сім’ї</h2></div></div>
+            <div id="familyAchievements" class="family-achievements"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">СПІЛЬНІ СПОГАДИ</p><h2>Виконані справи</h2></div></div>
+            <div id="familyCompletionHistory" class="family-completion-history"></div>
+          </section>
+        </section>
+
         <section id="profile" class="page hidden">
           <div class="page-heading"><div><p class="eyebrow">ТВІЙ ШЛЯХ</p><h1>Профіль</h1><p class="page-description">Досягнення, винагороди та керування твоїми даними.</p></div></div>
           <section class="card"><div class="card-heading"><div><p class="eyebrow">ВЕЛИКІ ЦІЛІ</p><h2>Досягнення</h2></div></div><div id="milestones"></div></section>
@@ -455,5 +536,6 @@
       }, true);
     </script>
     <script id="bodyCharacterModule" type="module" src="./body-3d.js"></script>
+    <script type="module" src="./family-3d.js"></script>
   </body>
 </html>
