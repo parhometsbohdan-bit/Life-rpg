@@ -1,213 +1,328 @@
 <!DOCTYPE html>
-<html lang="en">
-
+<html lang="uk">
   <head>
     <meta charset="UTF-8">
-    <title>Life rpg</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7f6">
+    <meta name="description" content="Особистий простір для фінансів, звичок і щоденного прогресу.">
+    <title>Life RPG — твій прогрес</title>
+    <link rel="icon" href="data:,">
     <link rel="stylesheet" href="./style.css">
-
   </head>
-    
   <body>
-  <div class="app">
-  <header class="header">
-    <div class="logo">LIFE <span>RPG</span></div>
-    <div id="todayDate" class="date"></div>
-  </header>
+    <div class="app">
+      <header class="header">
+        <a class="logo" href="#today" aria-label="Life RPG — головна">LIFE <span>RPG</span></a>
+        <div class="header-meta">
+          <span class="date-label">ТВІЙ ПРОГРЕС</span>
+          <time id="todayDate" class="date"></time>
+        </div>
+      </header>
 
-  <section class="hero">
-    <div class="hero-top">
-      <div>
-        <div class="label">ТВІЙ ПЕРСОНАЖ</div>
-        <h1>LEVEL <span id="level">1</span></h1>
-        <p id="rank">Новачок</p>
-      </div>
-      <div class="xp-balance">
-        <div class="label">XP БАЛАНС</div>
-        <strong id="balance">0</strong>
-      </div>
+      <nav class="tabs" aria-label="Основна навігація">
+        <button class="tab active" type="button" data-tab="today" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>
+          <span>Головна</span>
+        </button>
+        <button class="tab" type="button" data-tab="quests">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>Завдання</span>
+        </button>
+        <button class="tab" type="button" data-tab="finance">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M7 15h3"/></svg>
+          <span>Фінанси</span>
+        </button>
+        <button class="tab" type="button" data-tab="statistics">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/></svg>
+          <span>Статистика</span>
+        </button>
+        <button class="tab" type="button" data-tab="profile">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></svg>
+          <span>Профіль</span>
+        </button>
+      </nav>
+
+      <main>
+        <section id="today" class="page">
+          <div class="page-heading">
+            <div>
+              <p class="eyebrow">ТВІЙ ПРОСТІР</p>
+              <h1>Головна</h1>
+              <p class="page-description">Твій день, фінанси й маленькі кроки до великої мети.</p>
+            </div>
+          </div>
+
+          <section class="hero card" aria-labelledby="characterTitle">
+            <div class="hero-top">
+              <div>
+                <div class="label" id="characterTitle">ТВІЙ ПЕРСОНАЖ</div>
+                <h2>Рівень <span id="level">1</span></h2>
+                <p id="rank" class="rank">Новачок</p>
+              </div>
+              <div class="xp-balance">
+                <div class="label">БАЛАНС XP</div>
+                <strong id="balance">0</strong>
+                <span>можна витратити</span>
+              </div>
+            </div>
+            <div class="progress-label"><span>До наступного рівня</span><span id="progressText">0 / 100 XP</span></div>
+            <div class="progress-track"><div id="progress" class="progress"></div></div>
+            <div class="stats">
+              <div><strong id="totalXP">0</strong><small>Усього XP</small></div>
+              <div><strong id="completed">0</strong><small>Виконано квестів</small></div>
+              <div><strong id="streak">0</strong><small>Днів активності</small></div>
+            </div>
+          </section>
+
+          <div class="home-summary">
+            <article class="summary-card">
+              <span class="summary-icon income-icon" aria-hidden="true">↗</span>
+              <div><small>Дохід сьогодні</small><strong id="todayIncomeValue">0 ₴</strong></div>
+            </article>
+            <article class="summary-card">
+              <span class="summary-icon capital-icon" aria-hidden="true">◇</span>
+              <div><small>Мій капітал</small><strong id="homeCapitalValue">0 ₴</strong></div>
+            </article>
+            <article class="summary-card">
+              <span class="summary-icon quest-icon" aria-hidden="true">✓</span>
+              <div class="summary-quest-content">
+                <small>Прогрес завдань</small>
+                <strong id="dailyQuestProgress">0 / 0</strong>
+                <span class="summary-caption">виконано сьогодні</span>
+                <div class="summary-mini-track"><span id="dailyQuestBar"></span></div>
+              </div>
+            </article>
+          </div>
+
+          <section class="card daily-goal-card" aria-labelledby="dailyGoalTitle">
+            <div class="card-heading">
+              <div><p class="eyebrow">ЩОДЕННА ЦІЛЬ</p><h2 id="dailyGoalTitle">Дохід за день</h2></div>
+              <strong class="goal-value" id="dailyGoalText">0 ₴ із 6 000 ₴</strong>
+            </div>
+            <div class="progress-track goal-track"><div id="dailyGoalBar" class="goal-bar"></div></div>
+            <p class="hint">Виконай ціль, щоб отримати XP за правилами прогресу.</p>
+          </section>
+
+          <div class="quick-actions" aria-label="Швидкі дії">
+            <button type="button" class="quick-action" data-open-tab="finance" data-focus="financeIncomeAmount"><span aria-hidden="true">＋</span> Додати дохід</button>
+            <button type="button" class="quick-action" data-open-tab="finance" data-focus="expenseAmount"><span aria-hidden="true">−</span> Додати витрату</button>
+            <button type="button" class="quick-action" data-open-tab="quests" data-focus="questName"><span aria-hidden="true">✓</span> Нове завдання</button>
+          </div>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ШВИДКИЙ ЗАПИС</p><h2>Дохід сьогодні</h2></div><span class="card-mark" aria-hidden="true">₴</span></div>
+            <div class="field">
+              <label for="income">Скільки заробив сьогодні</label>
+              <div class="input-with-suffix"><input id="income" type="number" min="0" inputmode="decimal" placeholder="0"><span>грн</span></div>
+            </div>
+            <div id="incomePreview" class="hint">Введи суму для розрахунку XP</div>
+            <button id="saveIncome" class="primary full" type="button">Зберегти дохід</button>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ПОСТІЙНІ ДІЇ</p><h2>Щоденні звички</h2></div><span class="card-mark" aria-hidden="true">✦</span></div>
+            <label class="habit"><input type="checkbox" id="checkin"><span>Відмітити день</span><b>+10 XP</b></label>
+            <label class="habit"><input type="checkbox" id="morning"><span>Ранкова легка зарядка</span><b>+5 XP</b></label>
+            <label class="habit"><input type="checkbox" id="evening"><span>Вечірня легка зарядка</span><b>+5 XP</b></label>
+            <p class="hint">Без штрафів за пропуски. Відпочинок — теж частина прогресу.</p>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">НА СЬОГОДНІ</p><h2>Активні завдання</h2></div><button class="text-button" type="button" onclick="openTab('quests')">Усі завдання <span aria-hidden="true">→</span></button></div>
+            <div id="todayQuests"></div>
+          </section>
+        </section>
+
+        <section id="quests" class="page hidden">
+          <div class="page-heading"><div><p class="eyebrow">ТВОЇ ДІЇ</p><h1>Завдання</h1><p class="page-description">Перетворюй плани на виконані квести та XP.</p></div></div>
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">НОВИЙ КРОК</p><h2>Створити завдання</h2></div><span class="card-mark" aria-hidden="true">＋</span></div>
+            <div class="field"><label for="questName">Назва завдання</label><input id="questName" placeholder="Що потрібно зробити?"></div>
+            <div class="field">
+              <label for="questCategory">Категорія</label>
+              <select id="questCategory">
+                <option>Робота</option><option>Навчання</option><option>Здоров'я</option>
+                <option>Побут</option><option>Фінанси</option><option>Особисте</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="questDifficulty">Складність</label>
+              <select id="questDifficulty">
+                <option value="easy">Легке — 10 XP</option>
+                <option value="medium">Середнє — 25 XP</option>
+                <option value="hard">Складне — 50 XP</option>
+                <option value="epic">Епічне — 100 XP</option>
+              </select>
+            </div>
+            <button id="addQuest" class="primary full" type="button">Створити завдання</button>
+          </section>
+          <section class="card"><div class="card-heading"><div><p class="eyebrow">У РОБОТІ</p><h2>Активні</h2></div></div><div id="questList"></div></section>
+          <section class="card"><div class="card-heading"><div><p class="eyebrow">ТВОЇ ПЕРЕМОГИ</p><h2>Виконані</h2></div></div><div id="doneList"></div></section>
+        </section>
+
+        <section id="finance" class="page hidden">
+          <div class="page-heading"><div><p class="eyebrow">ГРОШОВИЙ ПОТІК</p><h1>Фінанси</h1><p class="page-description">Доходи, витрати, капітал і борги — в одному місці.</p></div></div>
+          <section class="card capital-card">
+            <div class="card-heading"><div><p class="eyebrow">ТВОЇ НАКОПИЧЕННЯ</p><h2>Мій капітал</h2></div><span class="card-mark" aria-hidden="true">◇</span></div>
+            <div id="capitalValue" class="capital-value">0 ₴</div>
+            <div id="capitalProgress" class="hint"></div>
+            <div class="progress-track capital-track"><div id="capitalBar" class="capital-bar"></div></div>
+            <div id="capitalXP" class="hint"></div>
+            <div id="capitalSummary" class="capital-summary"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">НАДХОДЖЕННЯ</p><h2>Додатковий дохід</h2></div><span class="card-mark" aria-hidden="true">↗</span></div>
+            <div class="field"><label for="financeIncomeAmount">Сума доходу</label><div class="input-with-suffix"><input id="financeIncomeAmount" type="number" min="0" inputmode="decimal" placeholder="0"><span>грн</span></div></div>
+            <div class="field"><label for="financeIncomeName">Джерело доходу</label><input id="financeIncomeName" placeholder="Наприклад, підробіток"></div>
+            <button id="addFinanceIncome" class="primary full" type="button">Додати дохід</button>
+            <p class="hint">Дохід із головної вже враховується автоматично. Не записуй його тут повторно.</p>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ВИТРАТИ</p><h2>Додати витрату</h2></div><span class="card-mark" aria-hidden="true">↘</span></div>
+            <div class="field"><label for="expenseAmount">Сума</label><div class="input-with-suffix"><input id="expenseAmount" type="number" min="0" inputmode="decimal" placeholder="0"><span>грн</span></div></div>
+            <div class="field">
+              <label for="expenseCategory">Категорія</label>
+              <select id="expenseCategory"></select>
+              <button id="addCategory" class="text-button category-add" type="button">＋ Додати власну категорію</button>
+            </div>
+            <div class="field"><label for="expenseDescription">Опис</label><input id="expenseDescription" placeholder="На що витратив?"></div>
+            <button id="addExpense" class="primary full" type="button">Записати витрату</button>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ПОЗИКИ</p><h2>Позика / поповнення капіталу</h2></div><span class="card-mark" aria-hidden="true">↔</span></div>
+            <p class="hint">Позика збільшить доступний капітал і створить окремий борг. Вона не вважається заробленим доходом.</p>
+            <div class="field"><label for="loanSource">Джерело позики</label><input id="loanSource" placeholder="Наприклад, позика від знайомого"></div>
+            <div class="field"><label for="loanAmount">Сума позики</label><div class="input-with-suffix"><input id="loanAmount" type="number" min="0" inputmode="decimal" placeholder="0"><span>грн</span></div></div>
+            <button id="addLoan" class="secondary full" type="button">Записати позику</button>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ОГЛЯД ВИТРАТ</p><h2>За категоріями</h2></div></div>
+            <div class="field"><label for="expensePeriod">Період</label>
+              <select id="expensePeriod">
+                <option value="month">Поточний місяць</option>
+                <option value="year">Поточний рік</option>
+                <option value="all">За весь час</option>
+              </select>
+            </div>
+            <div id="expenseStats"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">РУХ КОШТІВ</p><h2>Історія операцій</h2></div></div>
+            <div class="filter-grid">
+              <div class="field"><label for="historyTypeFilter">Тип операції</label><select id="historyTypeFilter"><option value="all">Усі операції</option><option value="income">Доходи</option><option value="expense">Витрати</option><option value="loan">Позики</option><option value="payment">Погашення боргів</option></select></div>
+              <div class="field"><label for="historyCategoryFilter">Категорія витрат</label><select id="historyCategoryFilter"><option value="all">Усі категорії</option></select></div>
+              <div class="field"><label for="historyFrom">Від дати</label><input id="historyFrom" type="date"></div>
+              <div class="field"><label for="historyTo">До дати</label><input id="historyTo" type="date"></div>
+            </div>
+            <div id="financeHistory"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ЗОБОВ'ЯЗАННЯ</p><h2>Додати борг вручну</h2></div></div>
+            <div class="field"><label for="debtName">Назва кредитора</label><input id="debtName" placeholder="Назва"></div>
+            <div class="field"><label for="debtType">Тип</label><select id="debtType"><option>Банк</option><option>МФО</option><option>Інше</option></select></div>
+            <div class="field"><label for="debtAmount">Початкова сума боргу</label><div class="input-with-suffix"><input id="debtAmount" type="number" min="0" inputmode="decimal" placeholder="0"><span>грн</span></div></div>
+            <div class="field"><label for="debtMonthly">Плановий платіж на місяць (необов'язково)</label><div class="input-with-suffix"><input id="debtMonthly" type="number" min="0" inputmode="decimal" placeholder="0"><span>грн</span></div></div>
+            <button id="addDebt" class="primary full" type="button">Додати борг</button>
+          </section>
+          <section class="card"><div class="card-heading"><div><p class="eyebrow">ЗАЛИШОК</p><h2>Мої борги</h2></div></div><div id="debtList"></div><div id="debtTotal" class="total"></div></section>
+          <section class="card"><div class="card-heading"><div><p class="eyebrow">ІСТОРІЯ ПЛАТЕЖІВ</p><h2>Погашення боргів</h2></div></div><div id="payments"></div></section>
+        </section>
+
+        <section id="statistics" class="page hidden">
+          <div class="page-heading"><div><p class="eyebrow">ДАНІ ТА ТЕНДЕНЦІЇ</p><h1>Статистика</h1><p class="page-description">Динаміка на основі збережених записів — без прогнозів і вигаданих значень.</p></div></div>
+          <section class="card statistics-controls">
+            <div class="field"><label for="statisticsPeriod">Період</label>
+              <select id="statisticsPeriod">
+                <option value="day">День</option>
+                <option value="week">Тиждень</option>
+                <option value="month" selected>Місяць</option>
+                <option value="year">Рік</option>
+                <option value="all">За весь час</option>
+                <option value="custom">Власний період</option>
+              </select>
+            </div>
+            <div id="customDateRange" class="date-range hidden">
+              <div class="field"><label for="statisticsFrom">Від дати</label><input id="statisticsFrom" type="date"></div>
+              <div class="field"><label for="statisticsTo">До дати</label><input id="statisticsTo" type="date"></div>
+            </div>
+            <p id="statisticsPeriodLabel" class="hint"></p>
+          </section>
+
+          <p id="statisticsEmptyNotice" class="statistics-empty hidden">У вибраному періоді немає збережених фінансових операцій. Підсумки показують нульові значення, а графіки — порожній стан.</p>
+          <div id="statisticsOverview" class="overview-grid"></div>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">КОРОТКО ПРО ГОЛОВНЕ</p><h2>Підсумки періоду</h2></div></div>
+            <div id="statisticsInsights" class="insights-grid"></div>
+          </section>
+
+          <div class="chart-grid">
+            <section class="card chart-card"><div class="card-heading"><div><p class="eyebrow">ГРОШОВИЙ ПОТІК</p><h2>Доходи та витрати</h2></div></div><div id="chartIncomeExpense" class="chart"></div></section>
+            <section class="card chart-card"><div class="card-heading"><div><p class="eyebrow">РЕЗУЛЬТАТ</p><h2>Чистий фінансовий результат</h2></div></div><div id="chartNetProfit" class="chart"></div></section>
+            <section class="card chart-card"><div class="card-heading"><div><p class="eyebrow">НАКОПИЧЕННЯ</p><h2>Зміна капіталу</h2></div></div><div id="chartCapital" class="chart"></div><p class="chart-note">За збереженими рухами коштів від початку історії. Позики та погашення показані окремо від доходів і витрат.</p></section>
+            <section class="card chart-card"><div class="card-heading"><div><p class="eyebrow">СТРУКТУРА</p><h2>Витрати за категоріями</h2></div></div><div id="chartCategories" class="chart"></div></section>
+            <section class="card chart-card"><div class="card-heading"><div><p class="eyebrow">ЦІЛЬ 6 000 ₴</p><h2>Дохід за днями</h2></div></div><div id="chartDailyIncome" class="chart"></div><p class="chart-note">За місячного групування показано середній дохід за день із записаним доходом.</p></section>
+            <section class="card chart-card"><div class="card-heading"><div><p class="eyebrow">ЗОБОВ'ЯЗАННЯ</p><h2>Погашення боргів</h2></div></div><div id="chartRepayments" class="chart"></div><p id="repaymentBalanceNote" class="chart-note"></p></section>
+            <section class="card chart-card chart-card-wide"><div class="card-heading"><div><p class="eyebrow">ПРОГРЕС ГЕРОЯ</p><h2>Рівень та XP</h2></div></div><div id="chartRpgProgress" class="chart"></div></section>
+          </div>
+        </section>
+
+        <section id="profile" class="page hidden">
+          <div class="page-heading"><div><p class="eyebrow">ТВІЙ ШЛЯХ</p><h1>Профіль</h1><p class="page-description">Досягнення, винагороди та керування твоїми даними.</p></div></div>
+          <section class="card"><div class="card-heading"><div><p class="eyebrow">ВЕЛИКІ ЦІЛІ</p><h2>Досягнення</h2></div></div><div id="milestones"></div></section>
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ВИТРАЧАЙ XP</p><h2>Крамниця винагород</h2></div></div>
+            <p class="hint">XP — валюта крамниці. Покупки не знижують твій рівень.</p>
+            <div id="shopList" class="shop-grid"></div>
+          </section>
+          <section class="card"><div class="card-heading"><div><p class="eyebrow">ТВОЇ ВИНАГОРОДИ</p><h2>Історія покупок</h2></div></div><div id="purchaseHistory"></div></section>
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ПЕРСОНАЛІЗАЦІЯ</p><h2>Налаштування</h2></div></div>
+            <div class="field"><label for="incomeTarget">Ціль доходу за день (грн)</label><input id="incomeTarget" type="number" min="1" inputmode="decimal" value="6000"></div>
+            <button id="saveTarget" class="primary full" type="button">Зберегти ціль</button>
+          </section>
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ЗАХИСТ ДАНИХ</p><h2>Резервна копія</h2></div></div>
+            <p class="hint">Експортуй копію перед перенесенням або відновленням даних.</p>
+            <div class="button-row"><button id="export" class="primary" type="button">Експортувати дані</button><button id="importBtn" class="secondary" type="button">Імпортувати копію</button></div>
+            <input type="file" id="importFile" accept=".json,application/json" hidden>
+          </section>
+          <details class="danger-zone">
+            <summary>Небезпечна дія</summary>
+            <p class="hint">Скидання видалить локальний прогрес. Спочатку створи резервну копію.</p>
+            <button id="reset" class="danger full" type="button">Скинути весь прогрес</button>
+          </details>
+        </section>
+      </main>
     </div>
-    <div class="progress-track"><div id="progress" class="progress"></div></div>
-    <div id="progressText" class="progress-text">0 / 100 XP</div>
-    <div class="stats">
-      <div><strong id="totalXP">0</strong><small>Усього XP</small></div>
-      <div><strong id="completed">0</strong><small>Квестів</small></div>
-      <div><strong id="streak">0</strong><small>Днів активності</small></div>
-    </div>
-  </section>
-
-  <nav class="tabs">
-    <button class="tab active" data-tab="today">Сьогодні</button>
-    <button class="tab" data-tab="quests">Квести</button>
-    <button class="tab" data-tab="shop">Магазин</button>
-    <button class="tab" data-tab="finance">Фінанси</button>
-    <button class="tab" data-tab="achievements">Цілі</button>
-    <button class="tab" data-tab="settings">Дані</button>
-  </nav>
-
-  <main>
-    <section id="today" class="page">
-      <div class="card">
-        <h2>💰 Дохід за день</h2>
-        <div class="field">
-          <label>Скільки заробив сьогодні (грн)</label>
-          <input id="income" type="number" min="0" placeholder="0">
-        </div>
-        <div id="incomePreview" class="hint">Введи суму для розрахунку XP</div>
-        <button id="saveIncome" class="primary full">Зберегти дохід</button>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <dialog id="transactionEditor" class="dialog" aria-labelledby="transactionEditorTitle">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">ІСТОРІЯ ОПЕРАЦІЙ</p><h2 id="transactionEditorTitle">Редагувати запис</h2></div>
+        <button id="closeTransactionEditor" class="icon-button" type="button" aria-label="Закрити">×</button>
       </div>
-
-      <div class="card">
-        <h2>⚡ Щоденні звички</h2>
-        <label class="habit"><input type="checkbox" id="checkin"><span>Check-in дня</span><b>+10 XP</b></label>
-        <label class="habit"><input type="checkbox" id="morning"><span>Ранкова легка зарядка</span><b>+5 XP</b></label>
-        <label class="habit"><input type="checkbox" id="evening"><span>Вечірня легка зарядка</span><b>+5 XP</b></label>
-        <p class="hint">Без штрафів за пропуски. Відпочинок — теж частина прогресу.</p>
+      <input id="editTransactionType" type="hidden">
+      <input id="editTransactionId" type="hidden">
+      <div class="field"><label for="editTransactionAmount">Сума</label><div class="input-with-suffix"><input id="editTransactionAmount" type="number" min="0" inputmode="decimal"><span>грн</span></div></div>
+      <div id="editIncomeFields">
+        <div class="field"><label for="editIncomeName">Джерело доходу</label><input id="editIncomeName"></div>
       </div>
-
-      <div class="card">
-        <h2>🎯 Активні квести</h2>
-        <div id="todayQuests"></div>
-        <button class="secondary full" onclick="openTab('quests')">Всі квести →</button>
+      <div id="editExpenseFields" class="hidden">
+        <div class="field"><label for="editExpenseCategory">Категорія</label><select id="editExpenseCategory"></select></div>
+        <div class="field"><label for="editExpenseDescription">Опис</label><input id="editExpenseDescription"></div>
       </div>
-    </section>
-
-    <section id="quests" class="page hidden">
-      <div class="card">
-        <h2>➕ Новий квест</h2>
-        <div class="field"><label>Назва квесту</label><input id="questName" placeholder="Що потрібно зробити?"></div>
-        <div class="field">
-          <label>Категорія</label>
-          <select id="questCategory">
-            <option>Робота</option><option>Навчання</option><option>Здоров'я</option>
-            <option>Побут</option><option>Фінанси</option><option>Особисте</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Складність</label>
-          <select id="questDifficulty">
-            <option value="easy">🟢 Легкий — 10 XP</option>
-            <option value="medium">🔵 Середній — 25 XP</option>
-            <option value="hard">🟠 Складний — 50 XP</option>
-            <option value="epic">🔴 Епічний — 100 XP</option>
-          </select>
-        </div>
-        <button id="addQuest" class="primary full">Створити квест</button>
+      <p class="hint">Початкові дата й час операції залишаться без змін.</p>
+      <div class="button-row dialog-actions">
+        <button id="cancelTransactionEdit" class="secondary" type="button">Скасувати</button>
+        <button id="saveTransactionEdit" class="primary" type="button">Зберегти зміни</button>
       </div>
-      <div class="card"><h2>⚔️ Активні</h2><div id="questList"></div></div>
-      <div class="card"><h2>✅ Виконані</h2><div id="doneList"></div></div>
-    </section>
-
-    <section id="shop" class="page hidden">
-      <div class="card">
-        <h2>🛒 Магазин винагород</h2>
-        <p class="hint">XP — валюта магазину. Покупки не знижують твій рівень.</p>
-        <div id="shopList" class="shop-grid"></div>
-      </div>
-      <div class="card"><h2>📜 Історія покупок</h2><div id="purchaseHistory"></div></div>
-    </section>
-
-    <section id="finance" class="page hidden">
-      <div class="card capital-card">
-        <div class="section-kicker">ТВОЇ НАКОПИЧЕННЯ</div>
-        <h2>💎 Мій капітал</h2>
-        <div id="capitalValue" class="capital-value">0 ₴</div>
-        <div id="capitalProgress" class="hint"></div>
-        <div class="progress-track capital-track"><div id="capitalBar" class="capital-bar"></div></div>
-        <div id="capitalXP" class="hint"></div>
-        <div id="capitalSummary" class="capital-summary"></div>
-      </div>
-
-      <div class="card">
-        <h2>💰 Додатковий дохід</h2>
-        <div class="field"><label>Сума доходу (грн)</label><input id="financeIncomeAmount" type="number" min="0" placeholder="0"></div>
-        <div class="field"><label>Джерело доходу</label><input id="financeIncomeName" placeholder="Наприклад, підробіток"></div>
-        <button id="addFinanceIncome" class="primary full">Додати дохід</button>
-        <p class="hint">Дохід із вкладки «Сьогодні» вже враховується автоматично. Не записуй його тут повторно.</p>
-      </div>
-
-      <div class="card">
-        <h2>💸 Додати витрату</h2>
-        <div class="field"><label>Сума (грн)</label><input id="expenseAmount" type="number" min="0" placeholder="0"></div>
-        <div class="field">
-          <label>Категорія</label>
-          <select id="expenseCategory">
-            <option>🍔 Харчування</option><option>🚗 Транспорт</option>
-            <option>🏠 Житло</option><option>🛍️ Покупки</option>
-            <option>💊 Здоров'я</option><option>🎮 Розваги</option>
-            <option>📱 Зв'язок</option><option>📦 Інше</option>
-          </select>
-        </div>
-        <div class="field"><label>Опис</label><input id="expenseDescription" placeholder="На що витратив?"></div>
-        <button id="addExpense" class="primary full">Записати витрату</button>
-      </div>
-
-      <div class="card">
-        <h2>🤝 Позика / поповнення капіталу</h2>
-        <p class="hint">Якщо капітал став від'ємним, вкажи, у кого або де позичив гроші. Позика збільшить доступний капітал і створить окремий борг.</p>
-        <div class="field"><label>Джерело позики</label><input id="loanSource" placeholder="Наприклад, позика від знайомого"></div>
-        <div class="field"><label>Сума позики (грн)</label><input id="loanAmount" type="number" min="0" placeholder="0"></div>
-        <button id="addLoan" class="secondary full">Записати позику</button>
-      </div>
-
-      <div class="card">
-        <h2>📊 Статистика витрат</h2>
-        <div class="field">
-          <label>Період</label>
-          <select id="expensePeriod">
-            <option value="month">Поточний місяць</option>
-            <option value="year">Поточний рік</option>
-            <option value="all">За весь час</option>
-          </select>
-        </div>
-        <div id="expenseStats"></div>
-      </div>
-
-      <div class="card"><h2>📜 Історія операцій</h2><div id="financeHistory"></div></div>
-
-      <div class="card">
-        <h2>💳 Додати борг вручну</h2>
-        <div class="field"><label>Назва кредитора</label><input id="debtName" placeholder="Назва"></div>
-        <div class="field">
-          <label>Тип</label>
-          <select id="debtType"><option>Банк</option><option>МФО</option><option>Інше</option></select>
-        </div>
-        <div class="field"><label>Залишок боргу (грн)</label><input id="debtAmount" type="number" min="0" placeholder="0"></div>
-        <div class="field"><label>Плановий платіж на місяць (необов'язково)</label><input id="debtMonthly" type="number" min="0" placeholder="0"></div>
-        <button id="addDebt" class="primary full">Додати борг</button>
-      </div>
-
-      <div class="card">
-        <h2>📉 Мої борги</h2>
-        <div id="debtList"></div>
-        <div id="debtTotal" class="total"></div>
-      </div>
-      <div class="card"><h2>💸 Історія погашень</h2><div id="payments"></div></div>
-    </section>
-
-    <section id="achievements" class="page hidden">
-      <div class="card"><h2>🏆 Великі цілі</h2><div id="milestones"></div></div>
-    </section>
-
-    <section id="settings" class="page hidden">
-      <div class="card">
-        <h2>⚙️ Налаштування</h2>
-        <div class="field"><label>Ціль доходу за день (грн)</label><input id="incomeTarget" type="number" value="6000"></div>
-        <button id="saveTarget" class="primary full">Зберегти ціль</button>
-      </div>
-      <div class="card">
-        <h2>💾 Резервна копія</h2>
-        <button id="export" class="primary full">Експорт даних</button>
-        <button id="importBtn" class="secondary full">Імпорт даних</button>
-        <input type="file" id="importFile" accept=".json" hidden>
-      </div>
-      <div class="card"><button id="reset" class="danger full">Скинути весь прогрес</button></div>
-    </section>
-  </main>
-</div>
-<div id="toast" class="toast"></div>
-    <script  src="./script.js"></script>
-
+    </dialog>
+    <script src="./script.js"></script>
   </body>
-  
 </html>
