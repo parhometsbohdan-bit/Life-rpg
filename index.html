@@ -36,6 +36,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/></svg>
           <span>Статистика</span>
         </button>
+        <button class="tab" type="button" data-tab="body">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M8 21v-5l-2-3 2-5h8l2 5-2 3v5M8 11h8M9 21h6"/></svg>
+          <span>Персонаж</span>
+        </button>
         <button class="tab" type="button" data-tab="profile">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/></svg>
           <span>Профіль</span>
@@ -154,6 +158,7 @@
                 <option value="epic">Епічне — 100 XP</option>
               </select>
             </div>
+            <label class="body-quest-toggle"><input id="questBodyActivity" type="checkbox"><span>Це тренування або фізична активність</span></label>
             <button id="addQuest" class="primary full" type="button">Створити завдання</button>
           </section>
           <section class="card"><div class="card-heading"><div><p class="eyebrow">У РОБОТІ</p><h2>Активні</h2></div></div><div id="questList"></div></section>
@@ -273,6 +278,99 @@
           </div>
         </section>
 
+        <section id="body" class="page hidden">
+          <div class="page-heading"><div><p class="eyebrow">РПГ ТІЛА</p><h1>Персонаж</h1><p class="page-description">Твій фізичний прогрес — у власному темпі, без штрафів і поспіху.</p></div></div>
+
+          <section class="body-character-card" aria-labelledby="bodyCharacterHeading">
+            <div class="body-character-heading">
+              <div><p class="eyebrow">ТВІЙ АВАТАР</p><h2 id="bodyCharacterHeading">Мандрівник</h2><p id="bodyPhysiqueLabel" class="body-physique-label">Середня статура</p></div>
+              <div class="body-level-badge"><span>РІВЕНЬ ТІЛА</span><strong id="bodyLevel">1</strong></div>
+            </div>
+            <div class="body-scene-wrap">
+              <canvas id="bodyCharacterCanvas" aria-label="Об'ємна модель персонажа. Проведи пальцем або перетягни мишею, щоб обертати." tabindex="0"></canvas>
+              <div id="bodyCharacterFallback" class="body-scene-fallback hidden" role="status">Не вдалося запустити 3D-сцену на цьому пристрої. Дані фізичного прогресу доступні нижче.</div>
+            </div>
+            <div class="body-scene-controls">
+              <span>↔ Проведи, щоб оглянути персонажа</span>
+              <button id="resetBodyRotation" class="secondary" type="button">Повернути спереду</button>
+            </div>
+            <div class="body-character-xp">
+              <div class="progress-label"><span id="bodyXpLabel">0 / 100 XP до рівня 2</span><strong id="bodyXpTotal">0 XP</strong></div>
+              <div class="progress-track"><div id="bodyXpBar" class="body-xp-bar"></div></div>
+            </div>
+          </section>
+
+          <div class="body-metrics-grid">
+            <article class="body-metric-card"><span>Зараз</span><strong id="bodyCurrentWeight">—</strong><small>остання вага</small></article>
+            <article class="body-metric-card"><span>На старті</span><strong id="bodyStartingWeight">—</strong><small>початкова вага</small></article>
+            <article class="body-metric-card"><span>Ціль</span><strong id="bodyTargetWeight">—</strong><small>бажана вага</small></article>
+            <article class="body-metric-card"><span>Зміна</span><strong id="bodyWeightChange">—</strong><small>від початку</small></article>
+          </div>
+
+          <section class="card body-goal-card">
+            <div class="card-heading"><div><p class="eyebrow">НАСТУПНИЙ РУБІЖ</p><h2 id="bodyNextMilestone">Запиши перше вимірювання</h2></div><span class="card-mark" aria-hidden="true">✦</span></div>
+            <p id="bodyProgressLabel" class="hint">Поступовий прогрес буде показаний після налаштування цілі.</p>
+            <div class="progress-track body-goal-track"><div id="bodyGoalBar" class="body-goal-bar"></div></div>
+            <p id="bodyBmiNote" class="hint">ІМТ — приблизний орієнтир, а не оцінка складу тіла.</p>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ШВИДКИЙ ЗАПИС</p><h2>Зафіксувати вагу</h2></div><span class="card-mark" aria-hidden="true">＋</span></div>
+            <div class="body-entry-grid">
+              <div class="field"><label for="bodyWeightInput">Вага сьогодні (кг)</label><div class="input-with-suffix"><input id="bodyWeightInput" type="number" min="20" max="500" step="0.1" inputmode="decimal" placeholder="Наприклад, 78.5"><span>кг</span></div></div>
+              <div class="field"><label for="bodyWaistInput">Талія (необов'язково, см)</label><div class="input-with-suffix"><input id="bodyWaistInput" type="number" min="20" max="250" step="0.1" inputmode="decimal" placeholder="—"><span>см</span></div></div>
+            </div>
+            <p id="bodyTrackingHint" class="hint">Одне вимірювання на день. Запис дає невелику винагороду лише першого разу за цей день.</p>
+            <button id="recordBodyWeight" class="primary full" type="button">Записати вимірювання</button>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ДИНАМІКА</p><h2>Історія ваги</h2></div></div>
+            <div class="field body-chart-period"><label for="bodyWeightPeriod">Період графіка</label>
+              <select id="bodyWeightPeriod">
+                <option value="week">Тиждень</option><option value="month" selected>Місяць</option><option value="3months">3 місяці</option><option value="6months">6 місяців</option><option value="year">Рік</option><option value="all">За весь час</option>
+              </select>
+            </div>
+            <div id="bodyWeightChart" class="body-weight-chart" role="img" aria-label="Графік історії вимірювань ваги"></div>
+            <div id="bodyMeasurementHistory" class="body-measurement-history"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ТВОЯ ЦІЛЬ</p><h2>Фізичний профіль</h2></div></div>
+            <form id="bodyProfileForm">
+              <div class="body-entry-grid">
+                <div class="field"><label for="bodyHeight">Зріст</label><div class="input-with-suffix"><input id="bodyHeight" type="number" min="100" max="250" step="0.1" inputmode="decimal" placeholder="Наприклад, 178"><span>см</span></div></div>
+                <div class="field"><label for="bodyStartingWeightInput">Початкова вага</label><div class="input-with-suffix"><input id="bodyStartingWeightInput" type="number" min="20" max="500" step="0.1" inputmode="decimal" placeholder="кг"><span>кг</span></div></div>
+                <div class="field"><label for="bodyTargetWeightInput">Цільова вага</label><div class="input-with-suffix"><input id="bodyTargetWeightInput" type="number" min="20" max="500" step="0.1" inputmode="decimal" placeholder="кг"><span>кг</span></div></div>
+                <div class="field"><label for="bodyProfileWaist">Поточна талія</label><div class="input-with-suffix"><input id="bodyProfileWaist" type="number" min="20" max="250" step="0.1" inputmode="decimal" placeholder="Необов'язково"><span>см</span></div></div>
+                <div class="field"><label for="bodyStartingWaist">Початкова талія</label><div class="input-with-suffix"><input id="bodyStartingWaist" type="number" min="20" max="250" step="0.1" inputmode="decimal" placeholder="Необов'язково"><span>см</span></div></div>
+                <div class="field"><label for="bodyTargetWaist">Ціль талії</label><div class="input-with-suffix"><input id="bodyTargetWaist" type="number" min="20" max="250" step="0.1" inputmode="decimal" placeholder="Необов'язково"><span>см</span></div></div>
+                <div class="field"><label for="bodyPhysique">Бажана статура</label><select id="bodyPhysique"><option value="average">Середня</option><option value="lean">Струнка</option><option value="athletic">Атлетична</option><option value="muscular">М'язиста</option><option value="highlyMuscular">Дуже м'язиста</option></select></div>
+                <div class="field"><label for="bodyTrackingStart">Початок відстеження</label><input id="bodyTrackingStart" type="date"></div>
+                <div class="field"><label for="bodyWeeklyWorkoutGoal">Ціль тренувань на тиждень</label><input id="bodyWeeklyWorkoutGoal" type="number" min="1" max="21" step="1" inputmode="numeric" placeholder="3"></div>
+              </div>
+              <p class="hint">Поточна вага оновлюється записом вимірювання. Зріст і вага впливають на силует лише приблизно; обрана статура налаштовує м'язовість окремо.</p>
+              <button class="primary full" type="submit">Зберегти фізичний профіль</button>
+            </form>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">РУХ І РЕГУЛЯРНІСТЬ</p><h2>Фізичні цілі</h2></div></div>
+            <div id="bodyGoals" class="body-goals"></div>
+            <p class="hint">Ранкова та вечірня зарядка з головної дають по +2 XP тіла на день. Для інших занять створи завдання й познач його як фізичну активність.</p>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ДОСЯГНЕННЯ</p><h2>Рубіж за рубежем</h2></div></div>
+            <div id="bodyAchievements" class="body-achievements"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ІСТОРІЯ НАГОРОД</p><h2>Останній XP тіла</h2></div></div>
+            <div id="bodyXpHistory" class="body-xp-history"></div>
+          </section>
+        </section>
+
         <section id="profile" class="page hidden">
           <div class="page-heading"><div><p class="eyebrow">ТВІЙ ШЛЯХ</p><h1>Профіль</h1><p class="page-description">Досягнення, винагороди та керування твоїми даними.</p></div></div>
           <section class="card"><div class="card-heading"><div><p class="eyebrow">ВЕЛИКІ ЦІЛІ</p><h2>Досягнення</h2></div></div><div id="milestones"></div></section>
@@ -323,6 +421,21 @@
         <button id="saveTransactionEdit" class="primary" type="button">Зберегти зміни</button>
       </div>
     </dialog>
+    <dialog id="bodyMeasurementEditor" class="dialog" aria-labelledby="bodyMeasurementEditorTitle">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">ІСТОРІЯ ВИМІРЮВАНЬ</p><h2 id="bodyMeasurementEditorTitle">Змінити вимірювання</h2></div>
+        <button id="closeBodyMeasurementEditor" class="icon-button" type="button" aria-label="Закрити">×</button>
+      </div>
+      <input id="bodyMeasurementId" type="hidden">
+      <div class="field"><label for="editBodyWeight">Вага</label><div class="input-with-suffix"><input id="editBodyWeight" type="number" min="20" max="500" step="0.1" inputmode="decimal"><span>кг</span></div></div>
+      <div class="field"><label for="editBodyWaist">Талія (необов'язково)</label><div class="input-with-suffix"><input id="editBodyWaist" type="number" min="20" max="250" step="0.1" inputmode="decimal"><span>см</span></div></div>
+      <p id="bodyMeasurementEditDate" class="hint"></p>
+      <div class="button-row dialog-actions">
+        <button id="cancelBodyMeasurementEdit" class="secondary" type="button">Скасувати</button>
+        <button id="saveBodyMeasurementEdit" class="primary" type="button">Зберегти зміни</button>
+      </div>
+    </dialog>
     <script src="./script.js"></script>
+    <script type="module" src="./body-3d.js"></script>
   </body>
 </html>
