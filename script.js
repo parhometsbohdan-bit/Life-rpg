@@ -368,7 +368,8 @@ function openTransactionEditor(type, id) {
   const dialog = document.getElementById("transactionEditor");
   document.getElementById("editTransactionType").value = type;
   document.getElementById("editTransactionId").value = id;
-  document.getElementById("editTransactionAmount").value = Number(record.amount) || "";
+  const amount = type === "dailyIncome" ? record.income : record.amount;
+  document.getElementById("editTransactionAmount").value = amount ?? "";
 
   const incomeFields = document.getElementById("editIncomeFields");
   const expenseFields = document.getElementById("editExpenseFields");
