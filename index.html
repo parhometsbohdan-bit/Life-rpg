@@ -436,6 +436,24 @@
       </div>
     </dialog>
     <script src="./script.js"></script>
-    <script type="module" src="./body-3d.js"></script>
+    <script>
+      window.addEventListener("error", event => {
+        const moduleScript = event.target;
+        if (!(moduleScript instanceof HTMLScriptElement) || moduleScript.id !== "bodyCharacterModule") return;
+        const fallback = document.getElementById("bodyCharacterFallback");
+        console.error("[BODY RPG 3D] Module failed to load or parse.", {
+          src: moduleScript.src,
+          message: event.message || "Module script load error",
+          userAgent: navigator.userAgent
+        });
+        const canvas = document.getElementById("bodyCharacterCanvas");
+        if (canvas) canvas.classList.add("hidden");
+        if (fallback) {
+          fallback.textContent = "Не вдалося завантажити модуль 3D-персонажа. Деталі помилки записані в консоль браузера.";
+          fallback.classList.remove("hidden");
+        }
+      }, true);
+    </script>
+    <script id="bodyCharacterModule" type="module" src="./body-3d.js"></script>
   </body>
 </html>

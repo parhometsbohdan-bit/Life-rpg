@@ -27,6 +27,8 @@ let bodyMesh;
 let bones = new Map();
 let mixer;
 let resizeObserver;
+let visibilityObserver;
+let pageVisibilityObserver;
 let animationFrame = 0;
 let lastFrameTime = 0;
 let visible = false;
@@ -34,6 +36,10 @@ let intersectsViewport = false;
 let dragging = false;
 let activePointerId = null;
 let initializing = false;
+let loadingStage = "module initialization";
+let loadingStatus = "loading";
+let loadingError = null;
+let loadedAssetUrls = {};
 let lastPointerX = 0;
 let rotationVelocity = 0;
 let targetShape = { volume: 1, shoulder: 1, chest: 1, arms: 1, waist: 1, legs: 1, height: 1 };
@@ -196,6 +202,9 @@ function fitCharacter(model) {
   const bounds = new THREE.Box3().setFromObject(model);
   const size = bounds.getSize(new THREE.Vector3());
   const center = bounds.getCenter(new THREE.Vector3());
+  if (!Number.isFinite(size.y) || size.y <= 0) {
+    throw new Error(`Character model has invalid bounds: height=${size.y}`);
+  }
   const scale = 2.3 / size.y;
   model.scale.setScalar(scale);
   model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
@@ -279,6 +288,18 @@ function setIntersecting(nextVisible) {
   updateVisibility();
 }
 
+function updateViewportVisibility() {
+  const bounds = canvas.getBoundingClientRect();
+  setIntersecting(
+    bounds.width > 0 &&
+    bounds.height > 0 &&
+    bounds.bottom > 0 &&
+    bounds.top < window.innerHeight &&
+    bounds.right > 0 &&
+    bounds.left < window.innerWidth
+  );
+}
+
 function applyIdlePose() {
   bodyMesh.morphTargetInfluences.forEach((value, index) => {
     const name = bodyMesh.geometry.morphAttributes.position[index].name;
@@ -356,15 +377,25 @@ function attachControls() {
 async function initialize() {
   if (!canvas || renderer || initializing) return;
   initializing = true;
+  console.info("[BODY RPG 3D] Initialization started.", {
+    moduleUrl: import.meta.url,
+    userAgent: navigator.userAgent
+  });
   try {
+    loadingStage = "loading local Three.js modules";
     THREE = await import("./vendor/three.module.min.js");
     const { GLTFLoader } = await import("./vendor/jsm/loaders/GLTFLoader.js");
+
+    loadingStage = "creating WebGL renderer";
     renderer = new THREE.WebGLRenderer({
       canvas,
       alpha: true,
       antialias: true,
       powerPreference: "low-power"
     });
+    if (!renderer.capabilities.isWebGL2) {
+      throw new Error("Three.js requires WebGL 2, which is not available in this browser.");
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -378,27 +409,76 @@ async function initialize() {
     makeLightsAndStage();
     buildSoftShadow();
     const loader = new GLTFLoader();
+    loadedAssetUrls = {
+      character: new URL("./models/quaternius-superhero-male.glb", import.meta.url).href,
+      hair: new URL("./models/quaternius-short-parted-hair.glb", import.meta.url).href
+    };
+    loadingStage = "loading character and hair GLB assets";
     const [gltf, hairGltf] = await Promise.all([
-      loader.loadAsync(new URL("./models/quaternius-superhero-male.glb", import.meta.url).href),
-      loader.loadAsync(new URL("./models/quaternius-short-parted-hair.glb", import.meta.url).href)
+      loader.loadAsync(loadedAssetUrls.character),
+      loader.loadAsync(loadedAssetUrls.hair)
     ]);
+    loadingStage = "validating and instantiating the skinned character";
     configureCharacter(gltf, hairGltf);
+    if (avatarRoot.parent !== character || bodyMesh.parent === null || !bodyMesh.visible) {
+      throw new Error("Loaded character mesh was not attached to the visible scene.");
+    }
     updateProfile(window.getBodyRpgProfile ? window.getBodyRpgProfile() : {});
     currentShape = { ...targetShape };
     resize();
 
-    resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(canvas);
-    const visibilityObserver = new IntersectionObserver(entries => {
-      setIntersecting(entries[0].isIntersecting);
-    }, { threshold: .12 });
-    visibilityObserver.observe(canvas);
+    loadingStage = "registering resize and visibility handlers";
+    if (typeof ResizeObserver === "function") {
+      resizeObserver = new ResizeObserver(resize);
+      resizeObserver.observe(canvas);
+    } else {
+      window.addEventListener("resize", resize, { passive: true });
+    }
+
+    if (typeof IntersectionObserver === "function") {
+      visibilityObserver = new IntersectionObserver(entries => {
+        setIntersecting(entries[0].isIntersecting);
+      }, { threshold: .12 });
+      visibilityObserver.observe(canvas);
+    } else {
+      window.addEventListener("resize", updateViewportVisibility, { passive: true });
+      document.addEventListener("scroll", updateViewportVisibility, { passive: true, capture: true });
+      const page = canvas.closest(".page");
+      if (page && typeof MutationObserver === "function") {
+        pageVisibilityObserver = new MutationObserver(updateViewportVisibility);
+        pageVisibilityObserver.observe(page, { attributes: true, attributeFilter: ["class"] });
+      }
+      updateViewportVisibility();
+    }
     document.addEventListener("visibilitychange", updateVisibility);
     attachControls();
+    loadingStatus = "ready";
+    loadingStage = "ready";
+    console.info("[BODY RPG 3D] Character loaded and added to the scene.", {
+      assets: loadedAssetUrls,
+      renderer: `WebGL ${renderer.capabilities.isWebGL2 ? "2" : "1"}`,
+      threeRevision: THREE.REVISION,
+      mesh: bodyMesh.name,
+      skeletonBones: bones.size,
+      animation: gltf.animations.map(clip => clip.name),
+      sceneAttached: avatarRoot.parent === character
+    });
   } catch (error) {
-    console.error("Не вдалося завантажити 3D-персонажа:", error);
+    loadingStatus = "failed";
+    loadingError = error;
+    console.error("[BODY RPG 3D] Character initialization failed.", {
+      stage: loadingStage,
+      assets: loadedAssetUrls,
+      secureContext: window.isSecureContext,
+      webgl2ApiAvailable: typeof WebGL2RenderingContext !== "undefined",
+      userAgent: navigator.userAgent,
+      error
+    });
     canvas.classList.add("hidden");
-    fallback.classList.remove("hidden");
+    if (fallback) {
+      fallback.textContent = "Не вдалося завантажити 3D-персонажа. Деталі помилки записані в консоль браузера.";
+      fallback.classList.remove("hidden");
+    }
   } finally {
     initializing = false;
   }
@@ -414,6 +494,11 @@ window.bodyCharacterScene = {
       rendering: visible,
       model: bodyMesh ? bodyMesh.name : null,
       skeletonBones: bones.size,
+      loadingStatus,
+      loadingStage,
+      loadingError: loadingError ? String(loadingError.message || loadingError) : null,
+      assets: { ...loadedAssetUrls },
+      attachedToScene: Boolean(avatarRoot && character && avatarRoot.parent === character),
       morph: {
         current: { ...currentShape },
         target: { ...targetShape }
