@@ -5,6 +5,38 @@ const DEFAULT_CATEGORIES = [
   "💊 Здоров'я", "🎮 Розваги", "📱 Зв'язок", "📦 Інше"
 ];
 
+const BODY_PHYSIQUES = {
+  average: "Середня статура",
+  lean: "Струнка статура",
+  athletic: "Атлетична статура",
+  muscular: "М'язиста статура",
+  highlyMuscular: "Дуже м'язиста статура"
+};
+
+function createDefaultBodyRpg() {
+  return {
+    profile: {
+      heightCm: null,
+      startingWeight: null,
+      targetWeight: null,
+      waistCm: null,
+      startingWaistCm: null,
+      targetWaistCm: null,
+      physique: "average",
+      trackingStart: "",
+      weeklyWorkoutGoal: 3
+    },
+    measurements: [],
+    xp: 0,
+    xpHistory: [],
+    awardedTrackingDates: [],
+    lifetimeMeasurements: 0,
+    workoutQuestIds: [],
+    unlockedAchievements: [],
+    unlockedMilestones: []
+  };
+}
+
 const defaultData = {
   earned: 0,
   balance: 0,
@@ -19,10 +51,67 @@ const defaultData = {
   loans: [],
   expenseCategories: [...DEFAULT_CATEGORIES],
   target: 6000,
-  capitalXPLevel: null
+  capitalXPLevel: null,
+  bodyRpg: createDefaultBodyRpg()
 };
 
 let data = loadData();
+
+function normalizeBodyRpg(value) {
+  const defaults = createDefaultBodyRpg();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return defaults;
+
+  const profile = value.profile && typeof value.profile === "object" && !Array.isArray(value.profile)
+    ? value.profile
+    : {};
+  const physique = Object.prototype.hasOwnProperty.call(BODY_PHYSIQUES, profile.physique)
+    ? profile.physique
+    : "average";
+  const measurements = Array.isArray(value.measurements)
+    ? value.measurements.filter(item =>
+      item && typeof item.id === "string" && typeof item.date === "string" &&
+      !Number.isNaN(new Date(item.date).getTime()) &&
+      Number.isFinite(Number(item.weight)) && Number(item.weight) > 0
+    )
+    : [];
+  const xpHistory = Array.isArray(value.xpHistory)
+    ? value.xpHistory.filter(item =>
+      item && typeof item.id === "string" && Number.isFinite(Number(item.amount)) &&
+      Number(item.amount) > 0
+    )
+    : [];
+  const cleanStringArray = items => Array.isArray(items)
+    ? [...new Set(items.filter(item => typeof item === "string"))]
+    : [];
+  const optionalNumber = item => Number.isFinite(Number(item)) && Number(item) > 0 ? Number(item) : null;
+
+  return {
+    profile: {
+      heightCm: optionalNumber(profile.heightCm),
+      startingWeight: optionalNumber(profile.startingWeight),
+      targetWeight: optionalNumber(profile.targetWeight),
+      waistCm: optionalNumber(profile.waistCm),
+      startingWaistCm: optionalNumber(profile.startingWaistCm),
+      targetWaistCm: optionalNumber(profile.targetWaistCm),
+      physique,
+      trackingStart: typeof profile.trackingStart === "string" ? profile.trackingStart : "",
+      weeklyWorkoutGoal: Number.isInteger(Number(profile.weeklyWorkoutGoal)) &&
+        Number(profile.weeklyWorkoutGoal) > 0
+        ? Math.min(21, Number(profile.weeklyWorkoutGoal))
+        : defaults.profile.weeklyWorkoutGoal
+    },
+    measurements,
+    xp: Number.isFinite(Number(value.xp)) ? Math.max(0, Number(value.xp)) : 0,
+    xpHistory,
+    awardedTrackingDates: cleanStringArray(value.awardedTrackingDates),
+    lifetimeMeasurements: Number.isInteger(Number(value.lifetimeMeasurements))
+      ? Math.max(measurements.length, Number(value.lifetimeMeasurements))
+      : measurements.length,
+    workoutQuestIds: cleanStringArray(value.workoutQuestIds),
+    unlockedAchievements: cleanStringArray(value.unlockedAchievements),
+    unlockedMilestones: cleanStringArray(value.unlockedMilestones)
+  };
+}
 
 function loadData() {
   try {
@@ -37,6 +126,7 @@ function loadData() {
     });
 
     if (!merged.daily || typeof merged.daily !== "object") merged.daily = {};
+    merged.bodyRpg = normalizeBodyRpg(merged.bodyRpg);
 
     merged.expenseCategories = [
       ...new Set([...DEFAULT_CATEGORIES, ...merged.expenseCategories])
@@ -195,6 +285,7 @@ function openTab(tabName) {
 
   if (tabName === "finance") renderFinance();
   if (tabName === "statistics") renderStatistics();
+  if (tabName === "body") renderBodyRpg();
   if (button) button.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
@@ -270,6 +361,11 @@ document.getElementById("saveIncome").addEventListener("click", () => {
     if (isChecked) addXP(rewards[habit]);
     else removeXP(rewards[habit]);
 
+    if (isChecked && (habit === "morning" || habit === "evening")) {
+      const activityName = habit === "morning" ? "Ранкова зарядка" : "Вечірня зарядка";
+      awardBodyXP(`activity:${todayKey()}:${habit}`, 2, activityName);
+    }
+
     save();
   });
 });
@@ -299,10 +395,12 @@ document.getElementById("addQuest").addEventListener("click", () => {
     category,
     difficulty,
     xp: questRewards[difficulty] || 10,
+    bodyActivity: document.getElementById("questBodyActivity").checked,
     created: new Date().toISOString()
   });
 
   document.getElementById("questName").value = "";
+  document.getElementById("questBodyActivity").checked = false;
   save();
   showToast("Квест створено!");
 });
@@ -316,6 +414,11 @@ function completeQuest(id) {
   data.done.push(quest);
 
   addXP(quest.xp);
+  if (quest.bodyActivity && !data.bodyRpg.workoutQuestIds.includes(quest.id)) {
+    data.bodyRpg.workoutQuestIds.push(quest.id);
+    awardBodyXP(`workout:${quest.id}`, 20, "Тренування завершено");
+    evaluateBodyAchievements();
+  }
   save();
   showToast(`Квест виконано! +${quest.xp} XP`);
 }
@@ -340,7 +443,7 @@ function questHTML(quest, completed = false) {
     <div class="item">
       <div>
         <div class="item-name">${escapeHTML(quest.name)}</div>
-        <div class="item-meta">${escapeHTML(quest.category || "Особисте")}${difficulty ? ` · ${difficulty}` : ""}</div>
+        <div class="item-meta">${escapeHTML(quest.category || "Особисте")}${difficulty ? ` · ${difficulty}` : ""}${quest.bodyActivity ? " · Фізична активність" : ""}</div>
       </div>
       <div class="item-actions">
         <span class="xp">+${Number(quest.xp) || 0} XP</span>
@@ -1511,6 +1614,480 @@ function renderPayments() {
   `).join("");
 }
 
+// ---------- BODY RPG ----------
+
+const bodyAchievements = [
+  { id: "first-measurement", icon: "⚖️", name: "Перший запис", description: "Зафіксуй перше вимірювання.", condition: "Перше вимірювання", xp: 10 },
+  { id: "tracking-week", icon: "🗓️", name: "Тиждень ритму", description: "Відстежуй вагу сім днів поспіль.", condition: "Серія з 7 днів", xp: 25 },
+  { id: "ten-measurements", icon: "📍", name: "Десять кроків", description: "Зроби десять вимірювань.", condition: "10 записів за весь час", xp: 30 },
+  { id: "first-workout", icon: "🏃", name: "Перший рух", description: "Виконай завдання з позначкою фізичної активності.", condition: "Перше тренування", xp: 15 },
+  { id: "five-workouts", icon: "💪", name: "Уже звичка", description: "Виконай п'ять фізичних завдань.", condition: "5 тренувань", xp: 35 },
+  { id: "tracking-month", icon: "🌿", name: "Місяць турботи", description: "Відстежуй вагу тридцять днів поспіль.", condition: "Серія з 30 днів", xp: 100 },
+  { id: "first-body-milestone", icon: "✨", name: "Перший рубіж", description: "Подолай чверть шляху до фізичної цілі.", condition: "25% прогресу", xp: 30 },
+  { id: "body-target", icon: "🏆", name: "Ціль досягнуто", description: "Досягни обраної цільової ваги.", condition: "100% прогресу", xp: 100 }
+];
+
+function bodyMeasurements() {
+  return [...data.bodyRpg.measurements].sort((a, b) => new Date(a.date) - new Date(b.date));
+}
+
+function latestBodyMeasurement() {
+  const measurements = bodyMeasurements();
+  return measurements[measurements.length - 1] || null;
+}
+
+function currentBodyWeight() {
+  const latest = latestBodyMeasurement();
+  return latest ? Number(latest.weight) : null;
+}
+
+function currentBodyWaist() {
+  const latestWaist = bodyMeasurements().reverse().find(item => Number(item.waistCm) > 0);
+  return latestWaist ? Number(latestWaist.waistCm) : Number(data.bodyRpg.profile.waistCm) || null;
+}
+
+function bodyCharacterProfile() {
+  return {
+    ...data.bodyRpg.profile,
+    currentWeight: currentBodyWeight()
+  };
+}
+
+window.getBodyRpgProfile = bodyCharacterProfile;
+
+function bodyTrackingDates() {
+  return [...new Set(data.bodyRpg.measurements.map(item => dateKeyFor(item.date)).filter(Boolean))].sort();
+}
+
+function bodyStreaks() {
+  const dates = bodyTrackingDates();
+  if (!dates.length) return { current: 0, longest: 0 };
+
+  let longest = 1;
+  let run = 1;
+  for (let index = 1; index < dates.length; index++) {
+    const previous = dateFromKey(dates[index - 1]);
+    previous.setDate(previous.getDate() + 1);
+    if (localDateKey(previous) === dates[index]) run++;
+    else run = 1;
+    longest = Math.max(longest, run);
+  }
+
+  let current = 0;
+  const today = dateFromKey(todayKey());
+  const yesterday = shiftDate(today, -1);
+  let expected = dates.includes(todayKey()) ? today : yesterday;
+  if (!dates.includes(localDateKey(expected))) return { current, longest };
+  for (let index = dates.length - 1; index >= 0; index--) {
+    if (dates[index] !== localDateKey(expected)) break;
+    current++;
+    expected = shiftDate(expected, -1);
+  }
+  return { current, longest };
+}
+
+function bodyProgressPercent(weight = currentBodyWeight()) {
+  const { startingWeight, targetWeight } = data.bodyRpg.profile;
+  if (weight === null || weight === undefined || !Number.isFinite(Number(weight)) ||
+      !Number(startingWeight) || !Number(targetWeight)) return 0;
+  if (Number(startingWeight) === Number(targetWeight)) {
+    return Math.abs(Number(weight) - Number(targetWeight)) < .05 ? 100 : 0;
+  }
+  const progress = (Number(startingWeight) - Number(weight)) /
+    (Number(startingWeight) - Number(targetWeight)) * 100;
+  return Math.min(100, Math.max(0, progress));
+}
+
+function awardBodyXP(id, amount, label) {
+  if (data.bodyRpg.xpHistory.some(entry => entry.id === id)) return false;
+  data.bodyRpg.xp += amount;
+  data.bodyRpg.xpHistory.push({
+    id,
+    amount,
+    label,
+    date: new Date().toISOString()
+  });
+  return true;
+}
+
+function evaluateBodyAchievements() {
+  const body = data.bodyRpg;
+  const streaks = bodyStreaks();
+  const progress = bodyProgressPercent();
+  const workouts = body.workoutQuestIds.length;
+  const measurementCount = body.lifetimeMeasurements;
+  const conditions = {
+    "first-measurement": measurementCount >= 1,
+    "tracking-week": streaks.longest >= 7,
+    "ten-measurements": measurementCount >= 10,
+    "first-workout": workouts >= 1,
+    "five-workouts": workouts >= 5,
+    "tracking-month": streaks.longest >= 30,
+    "first-body-milestone": progress >= 25,
+    "body-target": progress >= 100
+  };
+
+  bodyAchievements.forEach(item => {
+    if (!conditions[item.id] || body.unlockedAchievements.includes(item.id)) return;
+    body.unlockedAchievements.push(item.id);
+    awardBodyXP(`achievement:${item.id}`, item.xp, `Досягнення: ${item.name}`);
+  });
+
+  [25, 50, 75, 100].forEach(milestone => {
+    const id = `weight-progress-${milestone}`;
+    if (progress < milestone || body.unlockedMilestones.includes(id)) return;
+    body.unlockedMilestones.push(id);
+    awardBodyXP(`milestone:${id}`, milestone === 100 ? 40 : 15, `Рубіж прогресу: ${milestone}%`);
+  });
+}
+
+function formatBodyWeight(value) {
+  if (!Number.isFinite(Number(value)) || Number(value) <= 0) return "—";
+  return `${new Intl.NumberFormat("uk-UA", { maximumFractionDigits: 1 }).format(Number(value))} кг`;
+}
+
+function formatBodyDate(value, options = { day: "numeric", month: "short", year: "numeric" }) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Невідома дата" : date.toLocaleDateString("uk-UA", options);
+}
+
+function saveBodyProfile(event) {
+  event.preventDefault();
+  const height = document.getElementById("bodyHeight").value;
+  const startingWeight = document.getElementById("bodyStartingWeightInput").value;
+  const targetWeight = document.getElementById("bodyTargetWeightInput").value;
+  const waist = document.getElementById("bodyProfileWaist").value;
+  const startingWaist = document.getElementById("bodyStartingWaist").value;
+  const targetWaist = document.getElementById("bodyTargetWaist").value;
+  const workoutGoal = Number(document.getElementById("bodyWeeklyWorkoutGoal").value) || 3;
+  const optionalFields = [
+    [height, 100, 250, "Перевір зріст: допустимий діапазон — 100–250 см."],
+    [startingWeight, 20, 500, "Перевір початкову вагу: допустимий діапазон — 20–500 кг."],
+    [targetWeight, 20, 500, "Перевір цільову вагу: допустимий діапазон — 20–500 кг."],
+    [waist, 20, 250, "Перевір вимір талії: допустимий діапазон — 20–250 см."],
+    [startingWaist, 20, 250, "Перевір початкову талію: допустимий діапазон — 20–250 см."],
+    [targetWaist, 20, 250, "Перевір ціль талії: допустимий діапазон — 20–250 см."]
+  ];
+  const invalid = optionalFields.find(([value, min, max]) =>
+    value && (!Number.isFinite(Number(value)) || Number(value) < min || Number(value) > max)
+  );
+  if (invalid) {
+    showToast(invalid[3]);
+    return;
+  }
+  if (!Number.isInteger(workoutGoal) || workoutGoal < 1 || workoutGoal > 21) {
+    showToast("Ціль тренувань має бути від 1 до 21 на тиждень.");
+    return;
+  }
+
+  const profile = data.bodyRpg.profile;
+  profile.heightCm = height ? Number(height) : null;
+  profile.startingWeight = startingWeight ? Number(startingWeight) : null;
+  profile.targetWeight = targetWeight ? Number(targetWeight) : null;
+  profile.waistCm = waist ? Number(waist) : null;
+  profile.startingWaistCm = startingWaist ? Number(startingWaist) : null;
+  profile.targetWaistCm = targetWaist ? Number(targetWaist) : null;
+  profile.physique = document.getElementById("bodyPhysique").value;
+  profile.trackingStart = document.getElementById("bodyTrackingStart").value || todayKey();
+  profile.weeklyWorkoutGoal = workoutGoal;
+  evaluateBodyAchievements();
+  save();
+  showToast("Фізичний профіль збережено!");
+}
+
+function recordBodyWeight() {
+  const weight = Number(document.getElementById("bodyWeightInput").value);
+  const waistValue = document.getElementById("bodyWaistInput").value;
+  const waist = waistValue ? Number(waistValue) : null;
+  if (!Number.isFinite(weight) || weight < 20 || weight > 500) {
+    showToast("Введи вагу в межах 20–500 кг.");
+    return;
+  }
+  if (waist !== null && (!Number.isFinite(waist) || waist < 20 || waist > 250)) {
+    showToast("Введи вимір талії в межах 20–250 см.");
+    return;
+  }
+  const dateKey = todayKey();
+  if (data.bodyRpg.measurements.some(item => dateKeyFor(item.date) === dateKey)) {
+    showToast("На сьогодні вже є запис. Зміни його в історії вимірювань.");
+    return;
+  }
+
+  const measurement = {
+    id: crypto.randomUUID(),
+    weight,
+    waistCm: waist,
+    date: new Date().toISOString()
+  };
+  data.bodyRpg.measurements.push(measurement);
+  data.bodyRpg.lifetimeMeasurements++;
+  data.bodyRpg.profile.startingWeight ??= weight;
+  data.bodyRpg.profile.trackingStart ||= dateKey;
+  if (waist !== null) data.bodyRpg.profile.waistCm = waist;
+
+  if (!data.bodyRpg.awardedTrackingDates.includes(dateKey)) {
+    data.bodyRpg.awardedTrackingDates.push(dateKey);
+    awardBodyXP(`tracking:${dateKey}`, 5, "Щоденне вимірювання");
+  }
+  evaluateBodyAchievements();
+  save();
+  showToast("Вимірювання записано!");
+}
+
+function openBodyMeasurementEditor(id) {
+  const measurement = data.bodyRpg.measurements.find(item => item.id === id);
+  if (!measurement) return;
+  document.getElementById("bodyMeasurementId").value = id;
+  document.getElementById("editBodyWeight").value = measurement.weight;
+  document.getElementById("editBodyWaist").value = measurement.waistCm || "";
+  document.getElementById("bodyMeasurementEditDate").textContent =
+    `Дата й час запису залишаться без змін: ${new Date(measurement.date).toLocaleString("uk-UA")}`;
+  document.getElementById("bodyMeasurementEditor").showModal();
+}
+
+function closeBodyMeasurementEditor() {
+  document.getElementById("bodyMeasurementEditor").close();
+}
+
+document.getElementById("closeBodyMeasurementEditor").addEventListener("click", closeBodyMeasurementEditor);
+document.getElementById("cancelBodyMeasurementEdit").addEventListener("click", closeBodyMeasurementEditor);
+document.getElementById("saveBodyMeasurementEdit").addEventListener("click", () => {
+  const id = document.getElementById("bodyMeasurementId").value;
+  const measurement = data.bodyRpg.measurements.find(item => item.id === id);
+  const weight = Number(document.getElementById("editBodyWeight").value);
+  const waistValue = document.getElementById("editBodyWaist").value;
+  const waist = waistValue ? Number(waistValue) : null;
+  if (!measurement || !Number.isFinite(weight) || weight < 20 || weight > 500 ||
+      (waist !== null && (!Number.isFinite(waist) || waist < 20 || waist > 250))) {
+    showToast("Перевір вагу та вимір талії.");
+    return;
+  }
+  measurement.weight = weight;
+  measurement.waistCm = waist;
+  if (waist !== null && measurement === latestBodyMeasurement()) data.bodyRpg.profile.waistCm = waist;
+  closeBodyMeasurementEditor();
+  save();
+  showToast("Вимірювання оновлено без повторного нарахування XP.");
+});
+
+function deleteBodyMeasurement(id) {
+  const measurement = data.bodyRpg.measurements.find(item => item.id === id);
+  if (!measurement || !confirm("Видалити це вимірювання? Уже зароблений XP тіла залишиться.")) return;
+  data.bodyRpg.measurements = data.bodyRpg.measurements.filter(item => item.id !== id);
+  save();
+  showToast("Вимірювання видалено.");
+}
+
+function renderBodyWeightChart() {
+  const container = document.getElementById("bodyWeightChart");
+  const period = document.getElementById("bodyWeightPeriod").value;
+  const all = bodyMeasurements();
+  let measurements = all;
+  if (period !== "all") {
+    const days = { week: 7, month: 30, "3months": 90, "6months": 183, year: 365 }[period] || 30;
+    const start = shiftDate(dateFromKey(todayKey()), -(days - 1));
+    const startKey = localDateKey(start);
+    measurements = all.filter(item => dateKeyFor(item.date) >= startKey);
+  }
+  if (!measurements.length) {
+    container.innerHTML = `<div class="body-chart-empty">Ще немає вимірювань за цей період. Додай запис, щоб побачити реальну динаміку.</div>`;
+    return;
+  }
+
+  const width = 360;
+  const height = 205;
+  const plot = { left: 42, top: 18, width: 302, height: 145 };
+  const values = measurements.map(item => Number(item.weight));
+  const min = Math.floor(Math.min(...values) - .8);
+  const max = Math.ceil(Math.max(...values) + .8);
+  const range = max - min || 1;
+  const x = index => plot.left + (measurements.length === 1
+    ? plot.width / 2
+    : index * plot.width / (measurements.length - 1));
+  const y = value => plot.top + (max - value) / range * plot.height;
+  const parts = [];
+  for (let index = 0; index <= 2; index++) {
+    const value = max - range * index / 2;
+    const lineY = plot.top + plot.height * index / 2;
+    parts.push(`<line class="body-chart-grid" x1="${plot.left}" y1="${lineY}" x2="${plot.left + plot.width}" y2="${lineY}"/>`);
+    parts.push(`<text class="body-chart-label" x="${plot.left - 7}" y="${lineY + 3}" text-anchor="end">${value.toFixed(1)}</text>`);
+  }
+  if (measurements.length > 1) {
+    parts.push(`<polyline class="body-chart-line" points="${measurements.map((item, index) => `${x(index)},${y(item.weight)}`).join(" ")}"/>`);
+  }
+  measurements.forEach((item, index) => {
+    const hint = `${formatBodyDate(item.date)} · ${formatBodyWeight(item.weight)}${item.waistCm ? ` · талія ${item.waistCm} см` : ""}`;
+    parts.push(`<circle class="body-chart-point" cx="${x(index)}" cy="${y(item.weight)}" r="4.5" tabindex="0" role="img" aria-label="${escapeHTML(hint)}" data-tip="${escapeHTML(hint)}"><title>${escapeHTML(hint)}</title></circle>`);
+  });
+  const labelIndexes = new Set([0, measurements.length - 1]);
+  for (let index = Math.ceil(measurements.length / 4); index < measurements.length - 1; index += Math.ceil(measurements.length / 4)) {
+    labelIndexes.add(index);
+  }
+  [...labelIndexes].forEach(index => {
+    parts.push(`<text class="body-chart-label" x="${x(index)}" y="${height - 13}" text-anchor="middle">${escapeHTML(formatBodyDate(measurements[index].date, { day: "numeric", month: "short" }))}</text>`);
+  });
+  container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Графік фактичних вимірювань ваги">${parts.join("")}</svg>`;
+  installChartTooltips(container);
+}
+
+function renderBodyAchievements() {
+  const unlocked = new Set(data.bodyRpg.unlockedAchievements);
+  document.getElementById("bodyAchievements").innerHTML = bodyAchievements.map(item => {
+    const isUnlocked = unlocked.has(item.id);
+    return `<article class="body-achievement ${isUnlocked ? "unlocked" : "locked"}" aria-label="${isUnlocked ? "Відкрито" : "Ще не відкрито"}: ${escapeHTML(item.name)}">
+      <span class="body-achievement-icon" aria-hidden="true">${isUnlocked ? item.icon : "🔒"}</span>
+      <strong>${escapeHTML(item.name)}</strong>
+      <small>${escapeHTML(isUnlocked ? item.description : item.condition)} · +${item.xp} XP тіла</small>
+    </article>`;
+  }).join("");
+}
+
+function renderBodyGoals(progress, streak, currentWeight) {
+  const profile = data.bodyRpg.profile;
+  const rows = [];
+  if (Number(profile.targetWeight) > 0) {
+    rows.push({
+      label: "Цільова вага",
+      value: `${formatBodyWeight(currentWeight)} / ${formatBodyWeight(profile.targetWeight)}`,
+      percent: progress
+    });
+  } else {
+    rows.push({ label: "Цільова вага", value: "Вкажи ціль у фізичному профілі", percent: 0 });
+  }
+  if (Number(profile.targetWaistCm) > 0 && Number(profile.startingWaistCm) > 0) {
+    const currentWaist = currentBodyWaist();
+    const waistProgress = currentWaist
+      ? Number(profile.startingWaistCm) === Number(profile.targetWaistCm)
+        ? (currentWaist <= Number(profile.targetWaistCm) ? 100 : 0)
+        : Math.min(100, Math.max(0, (Number(profile.startingWaistCm) - currentWaist) /
+          (Number(profile.startingWaistCm) - Number(profile.targetWaistCm)) * 100))
+      : 0;
+    rows.push({
+      label: "Ціль талії",
+      value: currentWaist ? `${currentWaist} / ${profile.targetWaistCm} см` : "Запиши вимір талії",
+      percent: waistProgress
+    });
+  }
+  const recentWorkoutCount = data.bodyRpg.workoutQuestIds.filter(id => {
+    const quest = data.done.find(item => item.id === id);
+    return quest && quest.completedAt && dateKeyFor(quest.completedAt) >= localDateKey(shiftDate(dateFromKey(todayKey()), -6));
+  }).length;
+  rows.push({
+    label: "Тренування цього тижня",
+    value: `${recentWorkoutCount} / ${profile.weeklyWorkoutGoal}`,
+    percent: recentWorkoutCount / profile.weeklyWorkoutGoal * 100
+  });
+  rows.push({
+    label: "Серія вимірювань",
+    value: `${streak} ${streak === 1 ? "день" : "днів"} поспіль`,
+    percent: Math.min(100, streak / 7 * 100)
+  });
+  document.getElementById("bodyGoals").innerHTML = rows.map(row => `
+    <div class="body-goal-row">
+      <div><span>${escapeHTML(row.label)}</span><strong>${escapeHTML(row.value)}</strong></div>
+      <div class="progress-track"><div class="body-goal-bar" style="width:${Math.min(100, Math.max(0, row.percent))}%"></div></div>
+    </div>
+  `).join("");
+}
+
+function renderBodyRpg() {
+  const profile = data.bodyRpg.profile;
+  const currentWeight = currentBodyWeight();
+  const start = Number(profile.startingWeight) || null;
+  const target = Number(profile.targetWeight) || null;
+  const progress = bodyProgressPercent(currentWeight);
+  const streak = bodyStreaks().current;
+  const level = Math.floor(data.bodyRpg.xp / 100) + 1;
+  const xpInLevel = data.bodyRpg.xp % 100;
+  const progressLabel = start && target
+    ? `${progress.toFixed(0)}% шляху до ${formatBodyWeight(target)}`
+    : "Заповни початкову та цільову вагу у фізичному профілі.";
+  const milestones = [25, 50, 75, 100];
+  const nextMilestone = milestones.find(value => value > progress);
+
+  document.getElementById("bodyCurrentWeight").textContent = formatBodyWeight(currentWeight);
+  document.getElementById("bodyStartingWeight").textContent = formatBodyWeight(start);
+  document.getElementById("bodyTargetWeight").textContent = formatBodyWeight(target);
+  document.getElementById("bodyWeightChange").textContent = currentWeight && start
+    ? `${currentWeight - start > 0 ? "+" : ""}${(currentWeight - start).toLocaleString("uk-UA", { maximumFractionDigits: 1 })} кг`
+    : "—";
+  document.getElementById("bodyProgressLabel").textContent = progressLabel;
+  document.getElementById("bodyGoalBar").style.width = `${progress}%`;
+  document.getElementById("bodyNextMilestone").textContent =
+    data.bodyRpg.measurements.length === 0
+      ? "Запиши перше вимірювання"
+      : !target || !start
+        ? "Вкажи початкову та цільову вагу"
+        : nextMilestone
+          ? `${nextMilestone}% шляху до цілі`
+          : "Цільову вагу досягнуто";
+  const heightM = Number(profile.heightCm) / 100;
+  const bmi = currentWeight && heightM > 0 ? currentWeight / (heightM * heightM) : null;
+  document.getElementById("bodyBmiNote").textContent = bmi
+    ? `ІМТ ${bmi.toFixed(1)} — приблизний орієнтир, не оцінка складу тіла.`
+    : "ІМТ з'явиться після запису ваги та зросту. Це приблизний орієнтир, не оцінка складу тіла.";
+  document.getElementById("bodyLevel").textContent = level;
+  document.getElementById("bodyXpLabel").textContent = `${xpInLevel} / 100 XP до рівня ${level + 1}`;
+  document.getElementById("bodyXpTotal").textContent = `${data.bodyRpg.xp} XP`;
+  document.getElementById("bodyXpBar").style.width = `${xpInLevel}%`;
+  document.getElementById("bodyPhysiqueLabel").textContent = BODY_PHYSIQUES[profile.physique] || BODY_PHYSIQUES.average;
+
+  document.getElementById("bodyHeight").value = profile.heightCm || "";
+  document.getElementById("bodyStartingWeightInput").value = profile.startingWeight || "";
+  document.getElementById("bodyTargetWeightInput").value = profile.targetWeight || "";
+  document.getElementById("bodyProfileWaist").value = currentBodyWaist() || "";
+  document.getElementById("bodyStartingWaist").value = profile.startingWaistCm || "";
+  document.getElementById("bodyTargetWaist").value = profile.targetWaistCm || "";
+  document.getElementById("bodyPhysique").value = profile.physique;
+  document.getElementById("bodyTrackingStart").value = profile.trackingStart || "";
+  document.getElementById("bodyWeeklyWorkoutGoal").value = profile.weeklyWorkoutGoal;
+  document.getElementById("bodyWeightInput").value = currentWeight || "";
+  document.getElementById("bodyWaistInput").value = currentBodyWaist() || "";
+  const measuredToday = data.bodyRpg.measurements.some(item => dateKeyFor(item.date) === todayKey());
+  document.getElementById("bodyTrackingHint").textContent = measuredToday
+    ? "Сьогоднішній запис уже є. За потреби зміни його в історії — XP повторно не нараховується."
+    : "Одне вимірювання на день. Запис дає невелику винагороду лише першого разу за цей день.";
+
+  if (profile.trackingStart) {
+    const elapsed = Math.max(1, calendarDayCount(dateFromKey(profile.trackingStart), dateFromKey(todayKey())));
+    document.getElementById("bodyProgressLabel").textContent =
+      `${progressLabel} · відстеження ${elapsed} ${elapsed === 1 ? "день" : "днів"}`;
+  }
+  renderBodyGoals(progress, streak, currentWeight);
+  renderBodyAchievements();
+  renderBodyWeightChart();
+
+  const history = document.getElementById("bodyMeasurementHistory");
+  const measurements = [...bodyMeasurements()].reverse();
+  history.innerHTML = measurements.length
+    ? measurements.map(item => `
+      <div class="body-history-row">
+        <div class="body-history-main">
+          <strong>${formatBodyWeight(item.weight)}${item.waistCm ? ` · талія ${Number(item.waistCm).toLocaleString("uk-UA")} см` : ""}</strong>
+          <small>${new Date(item.date).toLocaleString("uk-UA")}</small>
+        </div>
+        <div class="body-history-actions">
+          <button type="button" onclick="openBodyMeasurementEditor('${item.id}')">Змінити</button>
+          <button type="button" class="remove" onclick="deleteBodyMeasurement('${item.id}')">Видалити</button>
+        </div>
+      </div>
+    `).join("")
+    : `<div class="empty">Історія порожня. Перше вимірювання стане початком твоєї хроніки.</div>`;
+
+  const xpHistory = [...data.bodyRpg.xpHistory].reverse().slice(0, 12);
+  document.getElementById("bodyXpHistory").innerHTML = xpHistory.length
+    ? xpHistory.map(item => `
+      <div class="body-xp-row"><span>${escapeHTML(item.label || "Нагорода РПГ тіла")}<br><small class="item-meta">${formatBodyDate(item.date)}</small></span><strong>+${item.amount} XP</strong></div>
+    `).join("")
+    : `<div class="empty">Нагород ще немає. Перший запис ваги принесе +5 XP тіла.</div>`;
+
+  if (window.bodyCharacterScene) window.bodyCharacterScene.update(bodyCharacterProfile());
+}
+
+document.getElementById("bodyProfileForm").addEventListener("submit", saveBodyProfile);
+document.getElementById("recordBodyWeight").addEventListener("click", recordBodyWeight);
+document.getElementById("bodyWeightPeriod").addEventListener("change", renderBodyWeightChart);
+
 // ---------- РІВНІ ТА НАГОРОДИ ----------
 
 function renderMilestones() {
@@ -1583,6 +2160,7 @@ document.getElementById("importFile").addEventListener("change", event => {
       });
 
       if (!normalized.daily || typeof normalized.daily !== "object") normalized.daily = {};
+      normalized.bodyRpg = normalizeBodyRpg(imported.bodyRpg);
 
       normalized.expenseCategories = [
         ...new Set([...DEFAULT_CATEGORIES, ...normalized.expenseCategories])
@@ -1620,7 +2198,8 @@ document.getElementById("reset").addEventListener("click", () => {
     expenses: [],
     loans: [],
     expenseCategories: [...DEFAULT_CATEGORIES],
-    capitalXPLevel: 0
+    capitalXPLevel: 0,
+    bodyRpg: createDefaultBodyRpg()
   };
 
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -1759,6 +2338,7 @@ function render() {
 
   renderMilestones();
   renderFinance();
+  renderBodyRpg();
 }
 
 // ---------- ЗАПУСК ----------
