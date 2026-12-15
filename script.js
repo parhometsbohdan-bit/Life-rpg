@@ -50,9 +50,43 @@ function createDefaultFamilyRpg() {
   };
 }
 
+function createDefaultHabitRpg() {
+  return {
+    habits: [
+      { id: "legacy-checkin", legacyDailyKey: "checkin", name: "Відмітити день", icon: "🌱", category: "Продуктивність" },
+      { id: "legacy-morning", legacyDailyKey: "morning", name: "Ранкова легка зарядка", icon: "🏃", category: "Ранкові звички" },
+      { id: "legacy-evening", legacyDailyKey: "evening", name: "Вечірня легка зарядка", icon: "🧘", category: "Вечірні звички" }
+    ].map(habit => ({
+      ...habit,
+      rewardKey: habit.name.toLocaleLowerCase("uk-UA"),
+      description: "",
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      scheduleHistory: [{ effectiveFrom: todayKey(), weekdays: [0, 1, 2, 3, 4, 5, 6] }],
+      createdDate: todayKey(),
+      paused: false,
+      pausePeriods: [],
+      reminderEnabled: false,
+      reminderTime: "20:00"
+    })),
+    completions: [],
+    milestoneClaims: [],
+    challengeClaims: [],
+    challenges: [],
+    legacyDailyHabitsImported: false
+  };
+}
+
 const defaultData = {
   earned: 0,
   balance: 0,
+  xpTransactions: [],
+  xpClaims: [],
+  xpWalletMigration: {
+    bodyHistoryCredited: false,
+    migratedBodyXP: 0,
+    unreconciledBodyXP: 0,
+    legacyLedgerInitialized: false
+  },
   quests: [],
   done: [],
   daily: {},
@@ -67,10 +101,12 @@ const defaultData = {
   target: 6000,
   capitalXPLevel: null,
   bodyRpg: createDefaultBodyRpg(),
-  familyRpg: createDefaultFamilyRpg()
+  familyRpg: createDefaultFamilyRpg(),
+  habitRpg: createDefaultHabitRpg()
 };
 
-let data = loadData();
+let storageLoadError = null;
+let data;
 
 function normalizeBodyRpg(value) {
   const defaults = createDefaultBodyRpg();
@@ -211,11 +247,316 @@ function normalizeFamilyRpg(value) {
   };
 }
 
+const HABIT_CATEGORIES = ["Здоров’я", "Спорт", "Продуктивність", "Ранкові звички", "Вечірні звички", "Особистий розвиток", "Інше"];
+const HABIT_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
+const isDateKey = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  !Number.isNaN(new Date(`${value}T12:00:00`).getTime());
+const cleanDateKeys = values => Array.isArray(values) ? [...new Set(values.filter(isDateKey))] : [];
+const cleanUniqueStrings = values => Array.isArray(values)
+  ? [...new Set(values.filter(value => typeof value === "string" && value.trim()))]
+  : [];
+const validWeekdays = values => [...new Set(Array.isArray(values)
+  ? values.filter(value => Number.isInteger(value) && HABIT_WEEKDAYS.includes(value))
+  : [])].sort((a, b) => a - b);
+
+function normalizeHabitRpg(value) {
+  const defaults = createDefaultHabitRpg();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return defaults;
+  const habits = Array.isArray(value.habits) ? value.habits.filter(habit =>
+    habit && typeof habit.id === "string" && habit.id &&
+    typeof habit.name === "string" && habit.name.trim()
+  ).map(habit => {
+    const weekdays = validWeekdays(habit.weekdays);
+    const createdDate = isDateKey(habit.createdDate) ? habit.createdDate : todayKey();
+    const scheduleHistory = Array.isArray(habit.scheduleHistory)
+      ? habit.scheduleHistory.filter(item => item && isDateKey(item.effectiveFrom))
+        .map(item => ({ effectiveFrom: item.effectiveFrom, weekdays: validWeekdays(item.weekdays) }))
+        .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))
+      : [];
+    if (!scheduleHistory.length) {
+      scheduleHistory.push({
+        effectiveFrom: createdDate,
+        weekdays: weekdays.length ? weekdays : [...HABIT_WEEKDAYS]
+      });
+    }
+    return {
+      id: habit.id,
+      rewardKey: typeof habit.rewardKey === "string" && habit.rewardKey
+        ? habit.rewardKey
+        : habit.name.trim().toLocaleLowerCase("uk-UA").replace(/\s+/g, " "),
+      legacyDailyKey: ["checkin", "morning", "evening"].includes(habit.legacyDailyKey)
+        ? habit.legacyDailyKey
+        : "",
+      name: habit.name.trim().slice(0, 100),
+      description: typeof habit.description === "string" ? habit.description.slice(0, 500) : "",
+      icon: typeof habit.icon === "string" && habit.icon.length <= 8 ? habit.icon : "🌱",
+      category: HABIT_CATEGORIES.includes(habit.category) ? habit.category : "Інше",
+      weekdays: weekdays.length ? weekdays : [...HABIT_WEEKDAYS],
+      scheduleHistory,
+      createdDate,
+      paused: Boolean(habit.paused),
+      pausePeriods: Array.isArray(habit.pausePeriods)
+        ? habit.pausePeriods.filter(period => period && isDateKey(period.startDate) &&
+          (!period.endDate || isDateKey(period.endDate)))
+          .map(period => ({ startDate: period.startDate, endDate: period.endDate || "" }))
+        : [],
+      reminderEnabled: Boolean(habit.reminderEnabled),
+      reminderTime: typeof habit.reminderTime === "string" && /^\d{2}:\d{2}$/.test(habit.reminderTime)
+        ? habit.reminderTime
+        : "20:00"
+    };
+  }) : [];
+  const completions = Array.isArray(value.completions)
+    ? value.completions.filter(item => item && typeof item.habitId === "string" &&
+      typeof item.habitRewardKey === "string" && isDateKey(item.date))
+      .map(item => ({
+        id: typeof item.id === "string" ? item.id : `${item.habitId}:${item.date}`,
+        habitId: item.habitId,
+        habitRewardKey: item.habitRewardKey,
+        name: typeof item.name === "string" ? item.name.slice(0, 100) : "Звичка",
+        date: item.date,
+        completedAt: typeof item.completedAt === "string" ? item.completedAt : `${item.date}T12:00:00`,
+        weekdays: validWeekdays(item.weekdays)
+      }))
+    : [];
+  const challenges = Array.isArray(value.challenges)
+    ? value.challenges.filter(item => item && typeof item.id === "string" &&
+      typeof item.habitRewardKey === "string" && Number.isInteger(Number(item.targetDays)) &&
+      Number(item.targetDays) >= 1 && isDateKey(item.startedDate))
+      .map(item => ({
+        id: item.id,
+        habitId: typeof item.habitId === "string" ? item.habitId : "",
+        habitRewardKey: item.habitRewardKey,
+        targetDays: Number(item.targetDays),
+        startedDate: item.startedDate,
+        completedDate: isDateKey(item.completedDate) ? item.completedDate : "",
+        xpAwarded: Math.max(0, Number(item.xpAwarded) || 0)
+      }))
+    : [];
+  return {
+    habits,
+    completions,
+    milestoneClaims: cleanUniqueStrings(value.milestoneClaims),
+    challengeClaims: cleanUniqueStrings(value.challengeClaims),
+    challenges,
+    legacyDailyHabitsImported: Boolean(value.legacyDailyHabitsImported)
+  };
+}
+
+function migrateLegacyDailyHabits(target, legacyDaily = {}) {
+  const habitRpg = target.habitRpg;
+  if (habitRpg.legacyDailyHabitsImported) return false;
+  for (const habit of habitRpg.habits.filter(item => item.legacyDailyKey)) {
+    const dates = Object.entries(legacyDaily)
+      .filter(([date, day]) => isDateKey(date) && day?.[habit.legacyDailyKey] === true)
+      .map(([date]) => date).sort();
+    if (dates.length) {
+      habit.createdDate = dates[0];
+      habit.scheduleHistory = [{ effectiveFrom: dates[0], weekdays: [...HABIT_WEEKDAYS] }];
+      for (const date of dates) {
+        if (habitRpg.completions.some(item => item.habitId === habit.id && item.date === date)) continue;
+        habitRpg.completions.push({
+          id: `${habit.id}:${date}`,
+          habitId: habit.id,
+          habitRewardKey: habit.rewardKey,
+          name: habit.name,
+          date,
+          completedAt: `${date}T12:00:00`,
+          weekdays: [...HABIT_WEEKDAYS]
+        });
+      }
+    }
+
+    const completedDates = dates;
+    let longest = 0;
+    let run = 0;
+    let previous = "";
+    for (const date of completedDates) {
+      const consecutive = previous && localDateKey(shiftDate(dateFromKey(previous), 1)) === date;
+      run = consecutive ? run + 1 : 1;
+      longest = Math.max(longest, run);
+      previous = date;
+    }
+    for (let days = 7; days <= longest; days += 7) {
+      const claimKey = habitStreakClaimKey(habit.rewardKey, days);
+      if (!habitRpg.milestoneClaims.includes(claimKey)) habitRpg.milestoneClaims.push(claimKey);
+      const xpClaim = `habit:${claimKey}`;
+      if (!target.xpClaims.includes(xpClaim)) target.xpClaims.push(xpClaim);
+    }
+  }
+  habitRpg.legacyDailyHabitsImported = true;
+  return true;
+}
+
+function normalizeXPTransactions(values) {
+  if (!Array.isArray(values)) return [];
+  return values.filter(item => item && typeof item.id === "string" &&
+    Number.isSafeInteger(Number(item.amount)) && Number(item.amount) !== 0 &&
+    ["earned", "spent", "adjustment"].includes(item.type) &&
+    typeof item.source === "string"
+  ).map(item => ({
+    id: item.id,
+    date: typeof item.date === "string" ? item.date : "",
+    amount: Number(item.amount),
+    source: item.source.slice(0, 40),
+    description: typeof item.description === "string" ? item.description.slice(0, 200) : "",
+    type: item.type,
+    relatedId: typeof item.relatedId === "string" ? item.relatedId.slice(0, 100) : ""
+  }));
+}
+
+function validWalletNumber(value) {
+  return Number.isSafeInteger(Number(value)) && Number(value) >= 0;
+}
+
+function normalizeWalletMigration(value) {
+  if (value !== undefined && (!value || typeof value !== "object" || Array.isArray(value))) {
+    throw new Error("Стан перенесення XP має некоректний формат.");
+  }
+  const migration = value || {};
+  const amount = field => {
+    if (migration[field] === undefined) return 0;
+    if (!validWalletNumber(migration[field])) {
+      throw new Error("Сума перенесення XP має некоректний формат.");
+    }
+    return Number(migration[field]);
+  };
+  return {
+    bodyHistoryCredited: Boolean(migration.bodyHistoryCredited),
+    migratedBodyXP: amount("migratedBodyXP"),
+    unreconciledBodyXP: amount("unreconciledBodyXP"),
+    legacyLedgerInitialized: Boolean(migration.legacyLedgerInitialized)
+  };
+}
+
+function initializeLegacyXPHistory(target) {
+  const migration = target.xpWalletMigration;
+  if (migration.legacyLedgerInitialized) return false;
+  const purchases = target.purchases.filter(item =>
+    item && Number.isSafeInteger(Number(item.price)) && Number(item.price) > 0
+  );
+  const previousSpent = purchases.reduce((sum, item) => sum + Number(item.price), 0);
+  const openingAmount = target.balance + previousSpent;
+  if (!Number.isSafeInteger(previousSpent) || !Number.isSafeInteger(openingAmount)) {
+    throw new Error("Сума старих покупок завелика для безпечного журналу XP.");
+  }
+  if (openingAmount > 0) {
+    target.xpTransactions.push({
+      id: crypto.randomUUID(),
+      date: "",
+      amount: openingAmount,
+      source: "migration",
+      description: "Початковий баланс до запуску журналу XP",
+      type: "adjustment",
+      relatedId: ""
+    });
+  }
+  target.xpTransactions.push(...purchases.map(item => ({
+    id: crypto.randomUUID(),
+    date: typeof item.date === "string" ? item.date : "",
+    amount: -Number(item.price),
+    source: "shop",
+    description: `Історична покупка: ${item.name || "Винагорода"}`,
+    type: "spent",
+    relatedId: typeof item.id === "string" ? item.id : ""
+  })));
+  migration.legacyLedgerInitialized = true;
+  return true;
+}
+
+function migrateLegacyBodyXP(target) {
+  const migration = target.xpWalletMigration;
+  if (migration.bodyHistoryCredited) return false;
+  const entries = [];
+  const seen = new Set();
+  for (const entry of target.bodyRpg.xpHistory) {
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    const amount = Number(entry.amount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+    entries.push(entry);
+  }
+  const bodyXP = entries.reduce((sum, entry) => sum + Number(entry.amount), 0);
+  const recordedBodyXP = Math.max(0, Number(target.bodyRpg.xp) || 0);
+  if (!Number.isSafeInteger(bodyXP) || !Number.isSafeInteger(target.balance + bodyXP) ||
+      !Number.isSafeInteger(target.earned + bodyXP)) {
+    throw new Error("Історичний Body XP завеликий для безпечного перенесення.");
+  }
+  target.balance += bodyXP;
+  target.xpTransactions.push(...entries.map(entry => ({
+    id: crypto.randomUUID(),
+    date: typeof entry.date === "string" ? entry.date : "",
+    amount: Number(entry.amount),
+    source: "body",
+    description: `Перенесено до спільного гаманця: ${entry.label || "Нагорода BODY RPG"}`,
+    type: "earned",
+    relatedId: entry.id
+  })));
+  target.xpClaims.push(...entries.map(entry => `body:${entry.id}`));
+  migration.bodyHistoryCredited = true;
+  migration.migratedBodyXP = bodyXP;
+  migration.unreconciledBodyXP = Math.max(0, recordedBodyXP - bodyXP);
+  return true;
+}
+
+function freshDefaultData() {
+  return {
+    ...defaultData,
+    quests: [],
+    done: [],
+    daily: {},
+    debts: [],
+    payments: [],
+    purchases: [],
+    customShopItems: [],
+    incomes: [],
+    expenses: [],
+    loans: [],
+    expenseCategories: [...DEFAULT_CATEGORIES],
+    bodyRpg: createDefaultBodyRpg(),
+    familyRpg: createDefaultFamilyRpg(),
+    habitRpg: createDefaultHabitRpg(),
+    xpTransactions: [],
+    xpClaims: [],
+    xpWalletMigration: {
+      bodyHistoryCredited: true,
+      migratedBodyXP: 0,
+      unreconciledBodyXP: 0,
+      legacyLedgerInitialized: true
+    }
+  };
+}
+
 function loadData() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (!saved || typeof saved !== "object") {
-      return { ...defaultData, familyRpg: createDefaultFamilyRpg() };
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === null) {
+      return freshDefaultData();
+    }
+    const saved = JSON.parse(stored);
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+      throw new Error("Кореневий формат збережених даних некоректний.");
+    }
+    const arrayFields = [
+      "quests", "done", "debts", "payments", "purchases", "customShopItems",
+      "incomes", "expenses", "loans", "expenseCategories", "xpTransactions", "xpClaims"
+    ];
+    if (arrayFields.some(key => Object.prototype.hasOwnProperty.call(saved, key) && !Array.isArray(saved[key]))) {
+      throw new Error("Одне зі списків збережених даних має некоректний формат.");
+    }
+    for (const [key, collections] of Object.entries({
+      bodyRpg: ["measurements", "xpHistory", "awardedTrackingDates", "workoutQuestIds", "unlockedAchievements", "unlockedMilestones"],
+      familyRpg: ["tasks", "goals", "xpHistory", "taskClaims", "completionHistory", "unlockedAchievements"],
+      habitRpg: ["habits", "completions", "milestoneClaims", "challengeClaims", "challenges"]
+    })) {
+      const section = saved[key];
+      if (section !== undefined && (!section || typeof section !== "object" || Array.isArray(section) ||
+          collections.some(field => Object.prototype.hasOwnProperty.call(section, field) && !Array.isArray(section[field])))) {
+        throw new Error(`Розділ «${key}» у збереженні має некоректний формат.`);
+      }
+    }
+    if (saved.daily !== undefined && (!saved.daily || typeof saved.daily !== "object" || Array.isArray(saved.daily))) {
+      throw new Error("Історія щоденного прогресу має некоректний формат.");
     }
 
     const merged = { ...defaultData, ...saved };
@@ -229,6 +570,31 @@ function loadData() {
     if (!merged.daily || typeof merged.daily !== "object") merged.daily = {};
     merged.bodyRpg = normalizeBodyRpg(merged.bodyRpg);
     merged.familyRpg = normalizeFamilyRpg(merged.familyRpg);
+    merged.habitRpg = normalizeHabitRpg(merged.habitRpg);
+    if (!validWalletNumber(merged.earned) || !validWalletNumber(merged.balance)) {
+      throw new Error("Значення XP у збереженні некоректні.");
+    }
+    merged.earned = Number(merged.earned);
+    merged.balance = Number(merged.balance);
+    merged.xpTransactions = normalizeXPTransactions(merged.xpTransactions);
+    merged.xpClaims = cleanUniqueStrings(merged.xpClaims);
+    merged.xpWalletMigration = normalizeWalletMigration(saved.xpWalletMigration);
+    if (!validWalletNumber(merged.earned + merged.xpWalletMigration.migratedBodyXP)) {
+      throw new Error("Загальний XP завеликий для безпечного обліку.");
+    }
+
+    merged.xpClaims.push(...Object.entries(merged.daily).flatMap(([date, day]) => [
+      ...(day.checkin ? [`daily:${date}:checkin`] : []),
+      ...(day.morning ? [`daily:${date}:morning`] : []),
+      ...(day.evening ? [`daily:${date}:evening`] : []),
+      ...(Number(day.incomeXP) > 0 ? [`daily-income:${date}`] : [])
+    ]));
+    merged.xpClaims.push(...merged.done.filter(item => item && typeof item.id === "string")
+      .map(item => `quest:${item.id}`));
+    merged.xpClaims.push(...merged.bodyRpg.xpHistory.filter(item => typeof item.id === "string")
+      .map(item => `body:${item.id}`));
+    merged.xpClaims = [...new Set(merged.xpClaims)];
+    const legacyHabitsMigrated = migrateLegacyDailyHabits(merged, merged.daily);
 
     merged.expenseCategories = [
       ...new Set([...DEFAULT_CATEGORIES, ...merged.expenseCategories])
@@ -240,12 +606,21 @@ function loadData() {
       merged.capitalXPLevel = Math.max(0, Math.floor(calculateCapital(merged) / 5000));
     }
 
+    const ledgerInitialized = initializeLegacyXPHistory(merged);
+    const bodyHistoryCredited = migrateLegacyBodyXP(merged);
+    const historyMigrated = legacyHabitsMigrated || ledgerInitialized || bodyHistoryCredited;
+    if (historyMigrated) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+    }
     return merged;
   } catch (error) {
     console.error("Помилка завантаження даних:", error);
-    return { ...defaultData, familyRpg: createDefaultFamilyRpg() };
+    storageLoadError = "Не вдалося безпечно прочитати збереження. Імпортуй резервну копію або перевір дані; зміни до відновлення не перезапишуть їх.";
+    return freshDefaultData();
   }
 }
+
+data = loadData();
 
 function normalizeCustomShopItems(items) {
   if (!Array.isArray(items)) return [];
@@ -262,8 +637,19 @@ function normalizeCustomShopItems(items) {
 }
 
 function save() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  if (storageLoadError) {
+    showToast("Збереження заблоковано, щоб не перезаписати пошкоджені дані. Імпортуй резервну копію.");
+    return false;
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (error) {
+    console.error("Помилка збереження даних:", error);
+    showToast("Не вдалося зберегти зміни. Перевір вільне місце у сховищі браузера.");
+    return false;
+  }
   render();
+  return true;
 }
 
 function todayKey() {
@@ -301,25 +687,69 @@ function escapeHTML(value) {
   })[char]);
 }
 
-function addXP(amount) {
-  amount = Math.max(0, Number(amount) || 0);
+function lifetimeXP() {
+  return data.earned + data.xpWalletMigration.migratedBodyXP;
+}
+
+function recordXPTransaction(type, amount, source, description, relatedId = "", date = new Date().toISOString()) {
+  if (!Number.isSafeInteger(amount) || amount === 0) return false;
+  data.xpTransactions.push({
+    id: crypto.randomUUID(),
+    date,
+    amount,
+    source,
+    description: String(description || "Операція з XP").slice(0, 200),
+    type,
+    relatedId: String(relatedId || "").slice(0, 100)
+  });
+  return true;
+}
+
+function addXP(amount, source = "general", description = "Нагорода", options = {}) {
+  amount = Number(amount);
+  if (!Number.isSafeInteger(amount) || amount <= 0 ||
+      !Number.isSafeInteger(data.earned + amount) || !Number.isSafeInteger(data.balance + amount)) return false;
+  const dedupeKey = typeof options.dedupeKey === "string" ? options.dedupeKey : "";
+  if (dedupeKey && data.xpClaims.includes(dedupeKey)) return false;
+  if (dedupeKey) data.xpClaims.push(dedupeKey);
   data.earned += amount;
   data.balance += amount;
+  recordXPTransaction("earned", amount, source, description, options.relatedId, options.date);
+  return true;
 }
 
-function removeXP(amount) {
-  amount = Math.max(0, Number(amount) || 0);
-  data.earned = Math.max(0, data.earned - amount);
-  data.balance = Math.max(0, data.balance - amount);
+function adjustXPBalance(amount, description, relatedId = "") {
+  amount = Number(amount);
+  if (!Number.isSafeInteger(amount) || amount === 0) return false;
+  if (amount < 0) {
+    const removed = Math.min(data.balance, Math.abs(amount));
+    if (!removed) return false;
+    data.balance -= removed;
+    recordXPTransaction("adjustment", -removed, "correction", description, relatedId);
+    return true;
+  }
+  if (!Number.isSafeInteger(data.balance + amount)) return false;
+  data.balance += amount;
+  recordXPTransaction("adjustment", amount, "correction", description, relatedId);
+  return true;
 }
 
-function spendXP(amount) {
-  amount = Math.max(0, Number(amount) || 0);
+function removeXP(amount, description = "Скасування попередньої винагороди", relatedId = "") {
+  return adjustXPBalance(-Math.abs(Number(amount) || 0), description, relatedId);
+}
+
+function spendXP(amount, description = "Покупка винагороди", relatedId = "") {
+  amount = Number(amount);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    showToast("Ціна винагороди має бути додатним цілим числом XP.");
+    return false;
+  }
   if (data.balance < amount) {
     showToast("Недостатньо XP!");
     return false;
   }
   data.balance -= amount;
+  recordXPTransaction("spent", -amount, "shop", description, relatedId);
   return true;
 }
 
@@ -369,7 +799,10 @@ function awardCapitalXP() {
   if (currentThreshold > alreadyAwarded) {
     const reward = (currentThreshold - alreadyAwarded) * 50;
     data.capitalXPLevel = currentThreshold;
-    addXP(reward);
+    addXP(reward, "finance", `Нагорода за рівень капіталу ${currentThreshold}`, {
+      dedupeKey: `capital-level:${currentThreshold}`,
+      relatedId: String(currentThreshold)
+    });
     showToast(`💎 Новий рівень капіталу! +${reward} XP`);
   }
 }
@@ -401,6 +834,7 @@ function openTab(tabName) {
 
   if (tabName === "finance") renderFinance();
   if (tabName === "statistics") renderStatistics();
+  if (tabName === "habits") renderHabitCoach();
   if (tabName === "body") renderBodyRpg();
   if (tabName === "family") renderFamilyRpg();
   if (button) button.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -447,11 +881,12 @@ document.getElementById("saveIncome").addEventListener("click", () => {
   }
 
   const day = todayData();
-  const oldXP = Number(day.incomeXP) || 0;
   const newXP = incomeXPFor(amount);
 
-  if (oldXP > 0) removeXP(oldXP);
-  if (newXP > 0) addXP(newXP);
+  if (newXP > 0) addXP(newXP, "income", "Щоденна винагорода за дохід", {
+    dedupeKey: `daily-income:${todayKey()}`,
+    relatedId: todayKey()
+  });
 
   day.income = amount;
   day.incomeXP = newXP;
@@ -459,32 +894,6 @@ document.getElementById("saveIncome").addEventListener("click", () => {
   awardCapitalXP();
   save();
   showToast("Денний дохід збережено!");
-});
-
-// ---------- ЩОДЕННІ ЗВИЧКИ ----------
-
-["checkin", "morning", "evening"].forEach((habit, index) => {
-  const rewards = { checkin: 10, morning: 5, evening: 5 };
-
-  document.getElementById(habit).addEventListener("change", event => {
-    const day = todayData();
-    const wasChecked = Boolean(day[habit]);
-    const isChecked = event.target.checked;
-
-    if (wasChecked === isChecked) return;
-
-    day[habit] = isChecked;
-
-    if (isChecked) addXP(rewards[habit]);
-    else removeXP(rewards[habit]);
-
-    if (isChecked && (habit === "morning" || habit === "evening")) {
-      const activityName = habit === "morning" ? "Ранкова зарядка" : "Вечірня зарядка";
-      awardBodyXP(`activity:${todayKey()}:${habit}`, 2, activityName);
-    }
-
-    save();
-  });
 });
 
 // ---------- КВЕСТИ ----------
@@ -530,7 +939,10 @@ function completeQuest(id) {
   quest.completedAt = new Date().toISOString();
   data.done.push(quest);
 
-  addXP(quest.xp);
+  addXP(quest.xp, "quest", `Виконано квест: ${quest.name}`, {
+    dedupeKey: `quest:${quest.id}`,
+    relatedId: quest.id
+  });
   if (quest.bodyActivity && !data.bodyRpg.workoutQuestIds.includes(quest.id)) {
     data.bodyRpg.workoutQuestIds.push(quest.id);
     awardBodyXP(`workout:${quest.id}`, 20, "Тренування завершено");
@@ -640,10 +1052,11 @@ document.getElementById("saveTransactionEdit").addEventListener("click", () => {
   }
 
   if (type === "dailyIncome") {
-    const oldXP = Number(record.incomeXP) || 0;
     const newXP = incomeXPFor(amount);
-    if (oldXP > 0) removeXP(oldXP);
-    if (newXP > 0) addXP(newXP);
+    if (newXP > 0) addXP(newXP, "income", "Щоденна винагорода за дохід", {
+      dedupeKey: `daily-income:${id}`,
+      relatedId: id
+    });
     record.income = amount;
     record.incomeXP = newXP;
   } else if (type === "income") {
@@ -676,24 +1089,44 @@ const shopItems = [
   { id: "outing", name: "🌆 Вихідний для себе", description: "Приємна активність", price: 700 },
   { id: "big", name: "🎁 Велика винагорода", description: "Особливий подарунок", price: 1500 }
 ];
+let shopPurchasePending = false;
 
 function allShopItems() {
   return [...shopItems, ...data.customShopItems];
 }
 
 function buyItem(id) {
+  if (shopPurchasePending) return;
   const item = allShopItems().find(product => product.id === id);
   if (!item) return;
 
-  if (!spendXP(item.price)) return;
+  shopPurchasePending = true;
+  const confirmed = confirm(`Придбати «${item.name}» за ${item.price} XP?`);
+  if (!confirmed) {
+    shopPurchasePending = false;
+    return;
+  }
+  const purchaseId = crypto.randomUUID();
+  if (!spendXP(item.price, `Купівля винагороди: ${item.name}`, purchaseId)) {
+    shopPurchasePending = false;
+    return;
+  }
 
   data.purchases.push({
+    id: purchaseId,
     name: item.name,
     price: item.price,
     date: new Date().toISOString()
   });
 
-  save();
+  if (!save()) {
+    data.balance += item.price;
+    data.purchases = data.purchases.filter(purchase => purchase.id !== purchaseId);
+    data.xpTransactions = data.xpTransactions.filter(item => item.relatedId !== purchaseId);
+    shopPurchasePending = false;
+    return;
+  }
+  shopPurchasePending = false;
   showToast("Покупку додано!");
 }
 
@@ -1867,11 +2300,17 @@ function bodyProgressPercent(weight = currentBodyWeight()) {
 function awardBodyXP(id, amount, label) {
   if (data.bodyRpg.xpHistory.some(entry => entry.id === id)) return false;
   data.bodyRpg.xp += amount;
-  data.bodyRpg.xpHistory.push({
+  const entry = {
     id,
     amount,
     label,
     date: new Date().toISOString()
+  };
+  data.bodyRpg.xpHistory.push(entry);
+  addXP(amount, "body", label, {
+    dedupeKey: `body:${id}`,
+    relatedId: id,
+    date: entry.date
   });
   return true;
 }
@@ -2256,6 +2695,669 @@ document.getElementById("bodyProfileForm").addEventListener("submit", saveBodyPr
 document.getElementById("recordBodyWeight").addEventListener("click", recordBodyWeight);
 document.getElementById("bodyWeightPeriod").addEventListener("change", renderBodyWeightChart);
 
+// ---------- ТРЕНЕР ЗВИЧОК І ЄДИНИЙ ГАМАНЕЦЬ XP ----------
+
+const HABIT_XP_CONFIG = Object.freeze({
+  streakMilestoneDays: 7,
+  streakMilestoneXP: 35,
+  challengeCompletionXP: 25
+});
+const HABIT_WEEKDAY_NAMES = ["Нд", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+const HABIT_FILTERS = new Set(["all", "active", "done", "streak", "paused"]);
+
+function habitDateLabel(dateKey, options = { day: "numeric", month: "short" }) {
+  return isDateKey(dateKey) ? dateFromKey(dateKey).toLocaleDateString("uk-UA", options) : "Невідома дата";
+}
+
+function habitScheduleForDate(habit, dateKey) {
+  let schedule = habit.scheduleHistory[0]?.weekdays || habit.weekdays;
+  for (const entry of habit.scheduleHistory) {
+    if (entry.effectiveFrom > dateKey) break;
+    schedule = entry.weekdays;
+  }
+  return schedule;
+}
+
+function habitPausedOn(habit, dateKey) {
+  return habit.pausePeriods.some(period =>
+    period.startDate <= dateKey && (!period.endDate || dateKey <= period.endDate)
+  );
+}
+
+function habitScheduledOn(habit, dateKey) {
+  if (!isDateKey(dateKey) || dateKey < habit.createdDate || habitPausedOn(habit, dateKey)) return false;
+  return habitScheduleForDate(habit, dateKey).includes(dateFromKey(dateKey).getDay());
+}
+
+function habitCompletionsFor(habit, fromDate = "") {
+  return new Set(data.habitRpg.completions
+    .filter(item => item.habitId === habit.id && item.date <= todayKey() &&
+      (!fromDate || item.date >= fromDate))
+    .map(item => item.date));
+}
+
+function habitCurrentStreak(habit, fromDate = "") {
+  const completed = habitCompletionsFor(habit, fromDate);
+  if (!completed.size) return 0;
+  const ordered = [...completed].sort();
+  const latest = ordered[ordered.length - 1];
+  const today = todayKey();
+  let check = shiftDate(dateFromKey(latest), 1);
+  while (localDateKey(check) < today) {
+    const key = localDateKey(check);
+    if (habitScheduledOn(habit, key) && !completed.has(key)) return 0;
+    check = shiftDate(check, 1);
+  }
+
+  let streak = 1;
+  check = shiftDate(dateFromKey(latest), -1);
+  const earliest = fromDate || habit.createdDate;
+  while (localDateKey(check) >= earliest) {
+    const key = localDateKey(check);
+    if (habitScheduledOn(habit, key)) {
+      if (!completed.has(key)) break;
+      streak++;
+    }
+    check = shiftDate(check, -1);
+  }
+  return streak;
+}
+
+function habitLongestStreak(habit) {
+  const dates = [...habitCompletionsFor(habit)].sort();
+  if (!dates.length) return 0;
+  const completed = new Set(dates);
+  let longest = 1;
+  let run = 1;
+  for (let index = 1; index < dates.length; index++) {
+    let uninterrupted = true;
+    let cursor = shiftDate(dateFromKey(dates[index - 1]), 1);
+    while (localDateKey(cursor) < dates[index]) {
+      const key = localDateKey(cursor);
+      if (habitScheduledOn(habit, key) && !completed.has(key)) {
+        uninterrupted = false;
+        break;
+      }
+      cursor = shiftDate(cursor, 1);
+    }
+    run = uninterrupted ? run + 1 : 1;
+    longest = Math.max(longest, run);
+  }
+  return longest;
+}
+
+function habitWeekdaysLabel(weekdays) {
+  return weekdays.length === 7
+    ? "Щодня"
+    : weekdays.map(day => HABIT_WEEKDAY_NAMES[day]).join(", ");
+}
+
+function habitRewardKey(name) {
+  return name.trim().toLocaleLowerCase("uk-UA").replace(/\s+/g, " ");
+}
+
+function habitStreakClaimKey(rewardKey, days) {
+  return `${rewardKey}:streak:${days}`;
+}
+
+function saveHabitChange(snapshot) {
+  if (save()) return true;
+  data = JSON.parse(snapshot);
+  render();
+  return false;
+}
+
+function completeHabit(id) {
+  const habit = data.habitRpg.habits.find(item => item.id === id);
+  if (!habit || habit.paused || !habitScheduledOn(habit, todayKey())) return;
+  const priorCompletions = habitCompletionsFor(habit);
+  if (priorCompletions.has(todayKey())) return;
+
+  const snapshot = JSON.stringify(data);
+  const previousStreak = habitCurrentStreak(habit);
+  const completion = {
+    id: `${habit.id}:${todayKey()}`,
+    habitId: habit.id,
+    habitRewardKey: habit.rewardKey,
+    name: habit.name,
+    date: todayKey(),
+    completedAt: new Date().toISOString(),
+    weekdays: habitScheduleForDate(habit, todayKey())
+  };
+  data.habitRpg.completions.push(completion);
+  if (habit.legacyDailyKey) {
+    todayData()[habit.legacyDailyKey] = true;
+    if (habit.legacyDailyKey === "morning" || habit.legacyDailyKey === "evening") {
+      const activityName = habit.legacyDailyKey === "morning" ? "Ранкова зарядка" : "Вечірня зарядка";
+      awardBodyXP(`activity:${todayKey()}:${habit.legacyDailyKey}`, 2, activityName);
+    }
+  }
+  const currentStreak = habitCurrentStreak(habit);
+  const firstMilestone = Math.floor(previousStreak / HABIT_XP_CONFIG.streakMilestoneDays + 1) *
+    HABIT_XP_CONFIG.streakMilestoneDays;
+  const earnedMilestones = [];
+
+  for (let days = firstMilestone; days <= currentStreak; days += HABIT_XP_CONFIG.streakMilestoneDays) {
+    const claimKey = habitStreakClaimKey(habit.rewardKey, days);
+    if (data.habitRpg.milestoneClaims.includes(claimKey)) continue;
+    data.habitRpg.milestoneClaims.push(claimKey);
+    const awarded = addXP(
+      HABIT_XP_CONFIG.streakMilestoneXP,
+      "habit",
+      `Стрік «${habit.name}»: ${days} запланованих днів`,
+      { dedupeKey: `habit:${claimKey}`, relatedId: habit.id, date: completion.completedAt }
+    );
+    if (awarded) earnedMilestones.push(days);
+  }
+
+  const completedChallenges = completeHabitChallenges(habit, completion, earnedMilestones);
+  if (!saveHabitChange(snapshot)) return;
+  if (earnedMilestones.length) {
+    showToast(`Чудово! Стрік ${earnedMilestones.join(", ")} днів · +${earnedMilestones.length * HABIT_XP_CONFIG.streakMilestoneXP} XP`);
+  } else if (completedChallenges.some(item => item.xpAwarded > 0)) {
+    showToast(`Звичку відмічено. Челендж виконано · +${completedChallenges.reduce((sum, item) => sum + item.xpAwarded, 0)} XP`);
+  } else if (currentStreak > 0) {
+    const remainder = currentStreak % HABIT_XP_CONFIG.streakMilestoneDays;
+    const daysLeft = remainder ? HABIT_XP_CONFIG.streakMilestoneDays - remainder : HABIT_XP_CONFIG.streakMilestoneDays;
+    showToast(daysLeft <= 2 ? `Звичку відмічено. Ще ${daysLeft} дні до нагороди!` : "Звичку відмічено. Продовжуй у своєму темпі!");
+  } else {
+    showToast("Звичку відмічено!");
+  }
+}
+
+function completeHabitChallenges(habit, completion, earnedMilestones) {
+  const completed = [];
+  for (const challenge of data.habitRpg.challenges) {
+    if (challenge.completedDate || challenge.habitId !== habit.id) continue;
+    const progress = habitCurrentStreak(habit, challenge.startedDate);
+    if (progress < challenge.targetDays) continue;
+
+    challenge.completedDate = completion.date;
+    const sameStreakMilestone = earnedMilestones.includes(habitCurrentStreak(habit));
+    if (!sameStreakMilestone) {
+      const claimKey = `challenge:${habit.rewardKey}:${challenge.targetDays}`;
+      if (data.xpClaims.includes(claimKey)) {
+        challenge.xpAwarded = 0;
+      } else {
+        challenge.xpAwarded = HABIT_XP_CONFIG.challengeCompletionXP;
+        addXP(
+          challenge.xpAwarded,
+          "challenge",
+          `Челендж ${challenge.targetDays} днів: ${habit.name}`,
+          { dedupeKey: claimKey, relatedId: challenge.id, date: completion.completedAt }
+        );
+      }
+    }
+    completed.push(challenge);
+  }
+  return completed;
+}
+
+function resetHabitForm() {
+  document.getElementById("habitForm").reset();
+  document.getElementById("habitId").value = "";
+  document.getElementById("habitFormHeading").textContent = "Створи свій ритм";
+  document.getElementById("saveHabit").textContent = "Додати звичку";
+  document.getElementById("cancelHabitEdit").classList.add("hidden");
+  document.getElementById("habitReminderTime").disabled = true;
+  document.querySelectorAll(".habit-weekday").forEach(input => { input.checked = true; });
+}
+
+function editHabit(id) {
+  const habit = data.habitRpg.habits.find(item => item.id === id);
+  if (!habit) return;
+  document.getElementById("habitId").value = habit.id;
+  document.getElementById("habitName").value = habit.name;
+  document.getElementById("habitDescription").value = habit.description;
+  document.getElementById("habitIcon").value = habit.icon;
+  document.getElementById("habitCategory").value = habit.category;
+  document.getElementById("habitReminderEnabled").checked = habit.reminderEnabled;
+  document.getElementById("habitReminderTime").disabled = !habit.reminderEnabled;
+  document.getElementById("habitReminderTime").value = habit.reminderTime;
+  document.querySelectorAll(".habit-weekday").forEach(input => {
+    input.checked = habit.weekdays.includes(Number(input.value));
+  });
+  document.getElementById("habitFormHeading").textContent = "Редагувати звичку";
+  document.getElementById("saveHabit").textContent = "Зберегти зміни";
+  document.getElementById("cancelHabitEdit").classList.remove("hidden");
+  document.getElementById("habitForm").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+document.getElementById("habitForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const id = document.getElementById("habitId").value;
+  const name = document.getElementById("habitName").value.trim();
+  const weekdays = [...document.querySelectorAll(".habit-weekday:checked")]
+    .map(input => Number(input.value)).sort((a, b) => a - b);
+  if (!name || !weekdays.length) {
+    showToast("Вкажи назву звички та обери хоча б один день.");
+    return;
+  }
+  const fields = {
+    name,
+    description: document.getElementById("habitDescription").value.trim(),
+    icon: document.getElementById("habitIcon").value,
+    category: document.getElementById("habitCategory").value,
+    weekdays,
+    reminderEnabled: document.getElementById("habitReminderEnabled").checked,
+    reminderTime: document.getElementById("habitReminderTime").value || "20:00"
+  };
+  const snapshot = JSON.stringify(data);
+
+  if (id) {
+    const habit = data.habitRpg.habits.find(item => item.id === id);
+    if (!habit) {
+      showToast("Цю звичку вже видалено.");
+      resetHabitForm();
+      return;
+    }
+    Object.assign(habit, fields);
+    habit.scheduleHistory = habit.scheduleHistory.filter(item => item.effectiveFrom < todayKey());
+    habit.scheduleHistory.push({ effectiveFrom: todayKey(), weekdays: [...weekdays] });
+    habit.scheduleHistory.sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+    if (!saveHabitChange(snapshot)) return;
+    resetHabitForm();
+    showToast("Звичку оновлено. Історичні нагороди не змінено.");
+    return;
+  }
+
+  const rewardKey = habitRewardKey(name);
+  data.habitRpg.habits.push({
+    id: crypto.randomUUID(),
+    rewardKey,
+    ...fields,
+    scheduleHistory: [{ effectiveFrom: todayKey(), weekdays: [...weekdays] }],
+    createdDate: todayKey(),
+    paused: false,
+    pausePeriods: []
+  });
+  if (!saveHabitChange(snapshot)) return;
+  resetHabitForm();
+  showToast("Звичку створено. Нагорода нараховується за послідовні заплановані дні.");
+});
+
+document.getElementById("cancelHabitEdit").addEventListener("click", resetHabitForm);
+document.getElementById("habitReminderEnabled").addEventListener("change", event => {
+  document.getElementById("habitReminderTime").disabled = !event.target.checked;
+});
+document.getElementById("habitFilter").addEventListener("change", renderHabitCoach);
+document.getElementById("habitStatsPeriod").addEventListener("change", renderHabitCoach);
+
+function toggleHabitPause(habit) {
+  const today = todayKey();
+  const snapshot = JSON.stringify(data);
+  if (!habit.paused) {
+    habit.paused = true;
+    habit.pausePeriods.push({ startDate: today, endDate: "" });
+  } else {
+    habit.paused = false;
+    const period = [...habit.pausePeriods].reverse().find(item => !item.endDate);
+    if (period) {
+      const yesterday = localDateKey(shiftDate(dateFromKey(today), -1));
+      if (period.startDate >= today) {
+        habit.pausePeriods = habit.pausePeriods.filter(item => item !== period);
+      } else {
+        period.endDate = yesterday;
+      }
+    }
+  }
+  if (!saveHabitChange(snapshot)) return;
+  showToast(habit.paused ? "Звичку призупинено без втрати історії." : "Звичку відновлено. Радий бачити тебе знову!");
+}
+
+document.getElementById("habitList").addEventListener("click", event => {
+  const button = event.target.closest("button[data-habit-action]");
+  if (!button) return;
+  const habit = data.habitRpg.habits.find(item => item.id === button.dataset.habitId);
+  if (!habit) return;
+  switch (button.dataset.habitAction) {
+    case "complete":
+      completeHabit(habit.id);
+      break;
+    case "edit":
+      editHabit(habit.id);
+      break;
+    case "pause":
+      toggleHabitPause(habit);
+      break;
+    case "delete":
+      if (!confirm(`Видалити звичку «${habit.name}»? Її історія та вже отримані нагороди залишаться.`)) return;
+      {
+        const snapshot = JSON.stringify(data);
+        data.habitRpg.habits = data.habitRpg.habits.filter(item => item.id !== habit.id);
+        if (!saveHabitChange(snapshot)) return;
+      }
+      showToast("Звичку видалено. Історія нагород збережена.");
+      break;
+  }
+});
+
+document.getElementById("habitChallengeForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const habit = data.habitRpg.habits.find(item => item.id === document.getElementById("challengeHabit").value);
+  const targetDays = Number(document.getElementById("challengeDays").value);
+  if (!habit || habit.paused || ![7, 14, 30].includes(targetDays)) {
+    showToast("Оберіть активну звичку та тривалість челенджу.");
+    return;
+  }
+  const claimKey = `${habit.rewardKey}:${targetDays}`;
+  if (data.habitRpg.challengeClaims.includes(claimKey) ||
+      data.habitRpg.challenges.some(item => item.habitId === habit.id && item.targetDays === targetDays && !item.completedDate)) {
+    showToast("Такий челендж для цієї звички вже був розпочатий.");
+    return;
+  }
+  const snapshot = JSON.stringify(data);
+  data.habitRpg.challengeClaims.push(claimKey);
+  data.habitRpg.challenges.push({
+    id: crypto.randomUUID(),
+    habitId: habit.id,
+    habitRewardKey: habit.rewardKey,
+    targetDays,
+    startedDate: habitCompletionsFor(habit).has(todayKey())
+      ? localDateKey(shiftDate(dateFromKey(todayKey()), 1))
+      : todayKey(),
+    completedDate: "",
+    xpAwarded: 0
+  });
+  if (!saveHabitChange(snapshot)) return;
+  showToast(`Челендж розпочато. Потенційна винагорода — ${HABIT_XP_CONFIG.challengeCompletionXP} XP.`);
+});
+
+function habitPeriodStart(days) {
+  if (days === "all") {
+    const dates = data.habitRpg.completions.map(item => item.date)
+      .concat(data.habitRpg.habits.map(item => item.createdDate))
+      .filter(isDateKey);
+    return dates.sort()[0] || todayKey();
+  }
+  return localDateKey(shiftDate(dateFromKey(todayKey()), -(Number(days) - 1)));
+}
+
+function habitScheduledStats(habit, start, end = todayKey()) {
+  const completedDates = habitCompletionsFor(habit);
+  let scheduled = 0;
+  let completed = 0;
+  let cursor = dateFromKey(start);
+  const stop = dateFromKey(end);
+  while (cursor <= stop) {
+    const key = localDateKey(cursor);
+    if (habitScheduledOn(habit, key)) {
+      scheduled++;
+      if (completedDates.has(key)) completed++;
+    }
+    cursor = shiftDate(cursor, 1);
+  }
+  return { scheduled, completed, rate: scheduled ? completed / scheduled * 100 : 0 };
+}
+
+function renderHabitCalendar() {
+  const container = document.getElementById("habitWeekCalendar");
+  const today = todayKey();
+  const active = data.habitRpg.habits;
+  const cells = [];
+  for (let offset = -6; offset <= 0; offset++) {
+    const key = localDateKey(shiftDate(dateFromKey(today), offset));
+    let scheduled = 0;
+    let completed = 0;
+    for (const habit of active) {
+      if (!habitScheduledOn(habit, key)) continue;
+      scheduled++;
+      if (habitCompletionsFor(habit).has(key)) completed++;
+    }
+    const missed = key < today ? scheduled - completed : 0;
+    const rest = active.length - scheduled;
+    const milestones = data.xpTransactions.filter(item =>
+      item.source === "habit" && item.type === "earned" &&
+      item.description.startsWith("Стрік") && dateKeyFor(item.date) === key
+    ).length;
+    const isToday = key === today;
+    cells.push(`<div class="habit-week-day ${isToday ? "today" : ""}">
+      <strong>${HABIT_WEEKDAY_NAMES[dateFromKey(key).getDay()]}${isToday ? " · сьогодні" : ""}</strong>
+      <small>${habitDateLabel(key)}</small>
+      <div class="habit-week-dots" aria-hidden="true">
+        ${Array.from({ length: Math.min(completed, 5) }, () => '<i class="done"></i>').join("")}
+        ${Array.from({ length: Math.min(missed, 5) }, () => '<i class="missed"></i>').join("")}
+        ${Array.from({ length: Math.min(rest, 5) }, () => '<i class="rest"></i>').join("")}
+      </div>
+      <small>✓ ${completed} · ! ${missed} · — ${rest}${milestones ? ` · 🏆 ${milestones}` : ""}</small>
+    </div>`);
+  }
+  container.innerHTML = cells.join("");
+}
+
+function renderHabitList() {
+  const container = document.getElementById("habitList");
+  const filter = HABIT_FILTERS.has(document.getElementById("habitFilter").value)
+    ? document.getElementById("habitFilter").value
+    : "all";
+  const today = todayKey();
+  const visible = data.habitRpg.habits.filter(habit => {
+    const done = habitCompletionsFor(habit).has(today);
+    if (filter === "active") return !habit.paused;
+    if (filter === "done") return done;
+    if (filter === "streak") return habitCurrentStreak(habit) > 0;
+    if (filter === "paused") return habit.paused;
+    return true;
+  });
+  if (!visible.length) {
+    container.innerHTML = `<div class="empty">${data.habitRpg.habits.length
+      ? "За цим фільтром звичок поки немає."
+      : "Створи першу звичку. Нагорода з’явиться після семи запланованих днів поспіль."}</div>`;
+    return;
+  }
+  container.innerHTML = visible.map(habit => {
+    const done = habitCompletionsFor(habit).has(today);
+    const due = habitScheduledOn(habit, today);
+    const current = habitCurrentStreak(habit);
+    const longest = habitLongestStreak(habit);
+    const remainder = current % HABIT_XP_CONFIG.streakMilestoneDays;
+    const progress = remainder ? remainder : current ? 0 : 0;
+    const nextMilestone = (Math.floor(current / HABIT_XP_CONFIG.streakMilestoneDays) + 1) *
+      HABIT_XP_CONFIG.streakMilestoneDays;
+    const daysLeft = nextMilestone - current;
+    const reminderIsDue = habit.reminderEnabled && !done && due && !habit.paused &&
+      new Date().toTimeString().slice(0, 5) >= habit.reminderTime;
+    return `<article class="habit-card">
+      <div class="habit-card-top">
+        <div class="habit-card-title"><span class="habit-icon" aria-hidden="true">${escapeHTML(habit.icon)}</span><div>
+          <h3>${escapeHTML(habit.name)}</h3>
+          <p>${escapeHTML(habit.description || habit.category)} · ${escapeHTML(habitWeekdaysLabel(habit.weekdays))}</p>
+        </div></div>
+        <span class="habit-status ${habit.paused ? "paused" : ""}">${habit.paused ? "На паузі" : done ? "Виконано" : due ? "На сьогодні" : "День відпочинку"}</span>
+      </div>
+      <div class="habit-meta"><span>🔥 Стрік ${current}</span><span>🏆 Найкращий ${longest}</span>
+        <span>${daysLeft === 1 ? "Ще 1 день" : `Ще ${daysLeft} дні`} до +${HABIT_XP_CONFIG.streakMilestoneXP} XP</span>
+        ${habit.reminderEnabled ? `<span>${reminderIsDue ? "⏰ Нагадування на час" : `⏰ ${escapeHTML(habit.reminderTime)}`}</span>` : ""}
+      </div>
+      <div class="habit-progress-line"><span>До рубежу ${nextMilestone} днів</span><strong>${progress}/7</strong></div>
+      <div class="habit-progress-track"><span style="width:${progress / HABIT_XP_CONFIG.streakMilestoneDays * 100}%"></span></div>
+      <div class="habit-card-actions">
+        ${due && !habit.paused && !done
+          ? `<button type="button" class="habit-complete" data-habit-action="complete" data-habit-id="${escapeHTML(habit.id)}">Виконано сьогодні</button>`
+          : ""}
+        <button type="button" data-habit-action="pause" data-habit-id="${escapeHTML(habit.id)}">${habit.paused ? "Відновити" : "Пауза"}</button>
+        <button type="button" data-habit-action="edit" data-habit-id="${escapeHTML(habit.id)}">Змінити</button>
+        <button type="button" class="habit-delete" data-habit-action="delete" data-habit-id="${escapeHTML(habit.id)}">Видалити</button>
+      </div>
+    </article>`;
+  }).join("");
+}
+
+function renderHabitChallenges() {
+  const select = document.getElementById("challengeHabit");
+  const selected = select.value;
+  const active = data.habitRpg.habits.filter(habit => !habit.paused);
+  select.innerHTML = active.map(habit =>
+    `<option value="${escapeHTML(habit.id)}">${escapeHTML(habit.icon)} ${escapeHTML(habit.name)}</option>`
+  ).join("");
+  select.disabled = !active.length;
+  if (active.some(habit => habit.id === selected)) select.value = selected;
+  const list = document.getElementById("habitChallengeList");
+  if (!data.habitRpg.challenges.length) {
+    list.innerHTML = `<div class="empty">Ще немає активних челенджів.</div>`;
+    return;
+  }
+  list.innerHTML = [...data.habitRpg.challenges].reverse().map(challenge => {
+    const habit = data.habitRpg.habits.find(item => item.id === challenge.habitId);
+    const title = habit?.name || "Видалена звичка";
+    const progress = habit && !challenge.completedDate
+      ? Math.min(challenge.targetDays, habitCurrentStreak(habit, challenge.startedDate))
+      : challenge.completedDate ? challenge.targetDays : 0;
+    const percent = progress / challenge.targetDays * 100;
+    const status = challenge.completedDate
+      ? `Виконано ${habitDateLabel(challenge.completedDate)} · ${challenge.xpAwarded ? `+${challenge.xpAwarded} XP` : "без повторної нагороди за той самий рубіж"}`
+      : `Залишилось ${Math.max(0, challenge.targetDays - progress)} запланованих днів · ціль ${challenge.targetDays}`;
+    return `<article class="habit-challenge-item"><div>
+        <strong>${escapeHTML(title)} · ${challenge.targetDays} днів</strong>
+        <small>${escapeHTML(status)}</small>
+        <div class="habit-progress-track"><span style="width:${percent}%"></span></div>
+      </div><span class="habit-stats-rate">${Math.round(percent)}%</span></article>`;
+  }).join("");
+}
+
+function renderHabitStats() {
+  const selected = document.getElementById("habitStatsPeriod").value;
+  const start = habitPeriodStart(selected);
+  const end = todayKey();
+  const stats = data.habitRpg.habits.map(habit => ({
+    habit,
+    ...habitScheduledStats(habit, start < habit.createdDate ? habit.createdDate : start, end),
+    current: habitCurrentStreak(habit),
+    longest: habitLongestStreak(habit)
+  }));
+  const scheduled = stats.reduce((sum, item) => sum + item.scheduled, 0);
+  const completed = stats.reduce((sum, item) => sum + item.completed, 0);
+  const rate = scheduled ? Math.round(completed / scheduled * 100) : 0;
+  const finishedChallenges = data.habitRpg.challenges.filter(item => item.completedDate).length;
+  const challengeRate = data.habitRpg.challenges.length
+    ? Math.round(finishedChallenges / data.habitRpg.challenges.length * 100)
+    : 0;
+  const periodSummary = [
+    ["Виконано запланованих днів", `${completed}/${scheduled}`],
+    ["Рівень послідовності", `${rate}%`],
+    ["Найкращий стрік", `${Math.max(0, ...stats.map(item => item.longest))} дн.`],
+    ["Челенджі виконано", `${finishedChallenges}/${data.habitRpg.challenges.length} · ${challengeRate}%`]
+  ];
+  document.getElementById("habitStatsSummary").innerHTML = periodSummary.map(([label, value]) =>
+    `<div class="habit-summary-card"><span>${label}</span><strong>${value}</strong></div>`
+  ).join("");
+  const best = [...stats].filter(item => item.scheduled).sort((a, b) => b.rate - a.rate)[0];
+  const needsAttention = [...stats].filter(item => !item.habit.paused && item.scheduled)
+    .sort((a, b) => a.rate - b.rate)[0];
+  const rows = stats.map(item => {
+    const detail = `${item.completed}/${item.scheduled} запланованих днів · стрік ${item.current} · рекорд ${item.longest}`;
+    return `<div class="habit-stats-row"><div><strong>${escapeHTML(item.habit.icon)} ${escapeHTML(item.habit.name)}</strong><small>${escapeHTML(detail)}${item === best ? " · найкращий результат" : ""}${item === needsAttention ? " · варто повернутися" : ""}</small></div><span class="habit-stats-rate">${item.scheduled ? Math.round(item.rate) : 0}%</span></div>`;
+  });
+  document.getElementById("habitStatsByHabit").innerHTML = rows.length
+    ? rows.join("")
+    : `<div class="empty">Створи звичку — і тут з’явиться статистика.</div>`;
+}
+
+function xpPeriodTotal(startDate) {
+  return data.xpTransactions.reduce((sum, item) => {
+    if (item.type !== "earned" || item.amount <= 0) return sum;
+    const key = dateKeyFor(item.date);
+    return key && key >= startDate && key <= todayKey() ? sum + item.amount : sum;
+  }, 0);
+}
+
+function xpSourceLabel(source) {
+  const labels = {
+    body: "Body RPG",
+    challenge: "Челендж",
+    correction: "Корекція",
+    daily: "Щоденні звички",
+    finance: "Фінанси",
+    general: "Загальна нагорода",
+    habit: "Звичка",
+    income: "Дохід",
+    migration: "Перенесення",
+    quest: "Квест",
+    shop: "Крамниця"
+  };
+  return labels[source] || source;
+}
+
+function renderXPLedger() {
+  const weekStart = localDateKey(shiftDate(dateFromKey(todayKey()), -6));
+  const monthStart = `${todayKey().slice(0, 7)}-01`;
+  const totalSpent = data.xpTransactions
+    .filter(item => item.type === "spent" && item.amount < 0)
+    .reduce((sum, item) => sum + Math.abs(item.amount), 0);
+  const values = [
+    ["Зароблено за весь час", `${lifetimeXP()} XP`],
+    ["Витрачено за журналом", `${totalSpent} XP`],
+    ["Доступно зараз", `${data.balance} XP`],
+    ["За останні 7 днів", `+${xpPeriodTotal(weekStart)} XP`],
+    ["За цей місяць", `+${xpPeriodTotal(monthStart)} XP`]
+  ];
+  document.getElementById("xpLedgerSummary").innerHTML = values.map(([label, value]) =>
+    `<div class="xp-ledger-value"><span>${label}</span><strong>${value}</strong></div>`
+  ).join("");
+  const recent = [...data.xpTransactions].reverse().slice(0, 30);
+  document.getElementById("xpLedgerList").innerHTML = recent.length
+    ? recent.map(item => `<div class="xp-ledger-row"><div>
+        <strong>${escapeHTML(item.description)}</strong>
+        <small>${item.date ? escapeHTML(new Date(item.date).toLocaleString("uk-UA")) : "До запуску журналу"} · ${escapeHTML(xpSourceLabel(item.source))}</small>
+      </div><strong class="${item.amount < 0 ? "spent" : item.type === "earned" ? "earned" : ""}">${item.amount > 0 ? "+" : ""}${item.amount} XP</strong></div>`).join("")
+    : `<div class="empty">Журнал заповнюватиметься з новими нагородами та покупками.</div>`;
+
+  const migration = data.xpWalletMigration;
+  const notice = migration.unreconciledBodyXP
+    ? `До спільного гаманця перенесено ${migration.migratedBodyXP} XP зі збереженої історії BODY RPG. Ще ${migration.unreconciledBodyXP} старих Body XP не мають окремих записів у журналі, тому їх не переносили, щоб не вигадувати суму. Історичне перенесення не змінило наявний рівень.`
+    : migration.migratedBodyXP
+      ? `Одноразово перенесено ${migration.migratedBodyXP} підтверджених XP BODY RPG до спільного балансу. Наявний рівень залишився без змін; нові Body-нагороди рахуються у спільний XP.`
+      : "Сімейний XP залишився окремим. Body XP після цього оновлення надходить у спільний гаманець.";
+  document.getElementById("xpMigrationNotice").textContent = notice;
+}
+
+function renderHabitCoach() {
+  if (!document.getElementById("habitSummaryCards")) return;
+  const habits = data.habitRpg.habits;
+  const today = todayKey();
+  const scheduledToday = habits.filter(habit => habitScheduledOn(habit, today));
+  const completedToday = scheduledToday.filter(habit => habitCompletionsFor(habit).has(today)).length;
+  const remaining = scheduledToday.length - completedToday;
+  const percent = scheduledToday.length ? Math.round(completedToday / scheduledToday.length * 100) : 0;
+  const activeStreaks = habits.filter(habit => !habit.paused && habitCurrentStreak(habit) > 0).length;
+  const best = Math.max(0, ...habits.map(habitLongestStreak));
+  const habitXP = data.xpTransactions.filter(item =>
+    ["habit", "challenge"].includes(item.source) && item.type === "earned"
+  )
+    .reduce((sum, item) => sum + item.amount, 0);
+  const summary = [
+    ["Сьогодні виконано", `${completedToday}/${scheduledToday.length}`],
+    ["Залишилося сьогодні", remaining],
+    ["Активні стріки", activeStreaks],
+    ["Особистий рекорд", `${best} дн.`],
+    ["7-денні рубежі", data.habitRpg.milestoneClaims.length],
+    ["XP зі звичок", `${habitXP} XP`]
+  ];
+  document.getElementById("habitTodaySummary").textContent = scheduledToday.length
+    ? `Виконано ${completedToday} із ${scheduledToday.length} на сьогодні`
+    : habits.length ? "Сьогодні за графіком — відпочинок" : "Почни з одного кроку";
+  document.getElementById("habitTodayPercent").textContent = `${percent}%`;
+  document.getElementById("habitTodayBar").style.width = `${percent}%`;
+  document.getElementById("habitSummaryCards").innerHTML = summary.map(([label, value]) =>
+    `<div class="habit-summary-card"><span>${label}</span><strong>${value}</strong></div>`
+  ).join("");
+  const encouragingHabit = habits.find(habit => !habit.paused && habitScheduledOn(habit, today) &&
+    !habitCompletionsFor(habit).has(today));
+  const encouragement = best >= 7
+    ? `Твій найкращий результат — ${best} днів. Маленькі кроки знову приведуть до нього.`
+    : remaining === 0 && scheduledToday.length
+      ? "Усі звички на сьогодні виконано. Чудова робота!"
+      : encouragingHabit && habitCurrentStreak(encouragingHabit) >= 5
+        ? `Ще ${7 - (habitCurrentStreak(encouragingHabit) % 7 || 0)} дні до першої нагороди за «${encouragingHabit.name}».`
+        : "Пропуск не перекреслює прогрес. Повертайся у своєму темпі.";
+  document.getElementById("habitEncouragement").textContent = encouragement;
+  renderHabitCalendar();
+  renderHabitList();
+  renderHabitChallenges();
+  renderHabitStats();
+  renderXPLedger();
+}
+
 // ---------- РІВНІ ТА НАГОРОДИ ----------
 
 function renderMilestones() {
@@ -2331,6 +3433,29 @@ document.getElementById("importFile").addEventListener("change", event => {
       if (!normalized.daily || typeof normalized.daily !== "object") normalized.daily = {};
       normalized.bodyRpg = normalizeBodyRpg(imported.bodyRpg);
       normalized.familyRpg = normalizeFamilyRpg(imported.familyRpg);
+      normalized.habitRpg = normalizeHabitRpg(imported.habitRpg);
+      normalized.xpTransactions = normalizeXPTransactions(imported.xpTransactions);
+      normalized.xpClaims = cleanUniqueStrings(imported.xpClaims);
+      normalized.xpWalletMigration = normalizeWalletMigration(imported.xpWalletMigration);
+      if (!validWalletNumber(normalized.earned) || !validWalletNumber(normalized.balance)) {
+        throw new Error("У резервній копії некоректні значення XP.");
+      }
+      normalized.earned = Number(normalized.earned);
+      normalized.balance = Number(normalized.balance);
+      normalized.xpClaims.push(...Object.entries(normalized.daily).flatMap(([date, day]) => [
+        ...(day.checkin ? [`daily:${date}:checkin`] : []),
+        ...(day.morning ? [`daily:${date}:morning`] : []),
+        ...(day.evening ? [`daily:${date}:evening`] : []),
+        ...(Number(day.incomeXP) > 0 ? [`daily-income:${date}`] : [])
+      ]));
+      normalized.xpClaims.push(...normalized.done.filter(item => item && typeof item.id === "string")
+        .map(item => `quest:${item.id}`));
+      normalized.xpClaims.push(...normalized.bodyRpg.xpHistory.filter(item => typeof item.id === "string")
+        .map(item => `body:${item.id}`));
+      normalized.xpClaims = [...new Set(normalized.xpClaims)];
+      migrateLegacyDailyHabits(normalized, normalized.daily);
+      initializeLegacyXPHistory(normalized);
+      migrateLegacyBodyXP(normalized);
 
       normalized.expenseCategories = [
         ...new Set([...DEFAULT_CATEGORIES, ...normalized.expenseCategories])
@@ -2340,11 +3465,19 @@ document.getElementById("importFile").addEventListener("change", event => {
         normalized.capitalXPLevel = Math.max(0, Math.floor(calculateCapital(normalized) / 5000));
       }
 
+      const previousData = data;
+      const previousLoadError = storageLoadError;
       data = normalized;
-      save();
+      storageLoadError = null;
+      if (!save()) {
+        data = previousData;
+        storageLoadError = previousLoadError || "Імпорт не вдалося записати у сховище браузера.";
+        return;
+      }
       showToast("Дані успішно імпортовано!");
     } catch (error) {
-      showToast("Не вдалося імпортувати файл");
+      console.error("Помилка імпорту резервної копії:", error);
+      showToast(error.message || "Не вдалося імпортувати файл");
     }
 
     event.target.value = "";
@@ -2364,13 +3497,23 @@ document.getElementById("reset").addEventListener("click", () => {
     debts: [],
     payments: [],
     purchases: [],
+    customShopItems: [],
     incomes: [],
     expenses: [],
     loans: [],
     expenseCategories: [...DEFAULT_CATEGORIES],
     capitalXPLevel: 0,
     bodyRpg: createDefaultBodyRpg(),
-    familyRpg: createDefaultFamilyRpg()
+    familyRpg: createDefaultFamilyRpg(),
+    habitRpg: createDefaultHabitRpg(),
+    xpTransactions: [],
+    xpClaims: [],
+    xpWalletMigration: {
+      bodyHistoryCredited: true,
+      migratedBodyXP: 0,
+      unreconciledBodyXP: 0,
+      legacyLedgerInitialized: true
+    }
   };
 
   localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -2381,13 +3524,15 @@ document.getElementById("reset").addEventListener("click", () => {
 // ---------- СТАТИСТИКА АКТИВНОСТІ ----------
 
 function activityStreak() {
-  const activeDays = Object.keys(data.daily)
+  const activeDays = [...new Set([
+    ...Object.keys(data.daily)
     .filter(key => {
       const day = data.daily[key];
       return Number(day.income) > 0 || day.checkin || day.morning || day.evening;
     })
-    .sort()
-    .reverse();
+    .sort(),
+    ...data.habitRpg.completions.map(item => item.date)
+  ])].sort().reverse();
 
   if (!activeDays.length) return 0;
 
@@ -2827,7 +3972,7 @@ function render() {
 
   document.getElementById("level").textContent = info.level;
   document.getElementById("balance").textContent = data.balance;
-  document.getElementById("totalXP").textContent = data.earned;
+  document.getElementById("totalXP").textContent = lifetimeXP();
   document.getElementById("shopTotalXP").textContent = data.earned;
   document.getElementById("shopAvailableXP").textContent = data.balance;
   document.getElementById("completed").textContent = data.done.length;
@@ -2876,9 +4021,15 @@ function render() {
     ? `${completedToday / dailyQuestTotal * 100}%`
     : "0%";
 
-  ["checkin", "morning", "evening"].forEach(habit => {
-    document.getElementById(habit).checked = Boolean(day[habit]);
-  });
+  const scheduledHabitsToday = data.habitRpg.habits.filter(habit =>
+    !habit.paused && habitScheduledOn(habit, todayKey())
+  );
+  const completedHabitsToday = scheduledHabitsToday.filter(habit =>
+    habitCompletionsFor(habit).has(todayKey())
+  ).length;
+  document.getElementById("homeHabitSummary").textContent = scheduledHabitsToday.length
+    ? `Сьогодні виконано ${completedHabitsToday} із ${scheduledHabitsToday.length} запланованих звичок.`
+    : "На сьогодні немає активних звичок за розкладом.";
 
   updateIncomePreview();
 
@@ -2900,7 +4051,7 @@ function render() {
       <h3>${escapeHTML(item.name)}</h3>
       <p>${escapeHTML(item.description)}</p>
       <div class="cost">${item.price} XP</div>
-      <button type="button" data-shop-action="buy" data-item-id="${escapeHTML(item.id)}">Придбати</button>
+      <button type="button" data-shop-action="buy" data-item-id="${escapeHTML(item.id)}" ${data.balance < item.price ? "disabled" : ""}>${data.balance < item.price ? "Недостатньо XP" : "Придбати"}</button>
       ${data.customShopItems.some(customItem => customItem.id === item.id)
         ? `<button type="button" class="shop-delete-button" data-shop-action="delete" data-item-id="${escapeHTML(item.id)}">Видалити</button>`
         : ""}
@@ -2919,8 +4070,17 @@ function render() {
       `).join("")
     : `<div class="empty">Покупок поки немає.</div>`;
 
+  document.getElementById("shopTotalXP").textContent = lifetimeXP();
+  document.getElementById("shopAvailableXP").textContent = data.balance;
+  const storageWarning = document.getElementById("storageWarning");
+  if (storageWarning) {
+    storageWarning.textContent = storageLoadError || "";
+    storageWarning.classList.toggle("hidden", !storageLoadError);
+  }
+
   renderMilestones();
   renderFinance();
+  renderHabitCoach();
   renderBodyRpg();
   renderFamilyRpg();
 }

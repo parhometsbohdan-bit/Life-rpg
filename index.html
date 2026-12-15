@@ -18,6 +18,7 @@
           <time id="todayDate" class="date"></time>
         </div>
       </header>
+      <div id="storageWarning" class="storage-warning hidden" role="alert"></div>
 
       <nav class="tabs" aria-label="Основна навігація">
         <button class="tab active" type="button" data-tab="today" aria-current="page">
@@ -27,6 +28,10 @@
         <button class="tab" type="button" data-tab="quests">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
           <span>Завдання</span>
+        </button>
+        <button class="tab" type="button" data-tab="habits">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M5.64 5.64l2.12 2.12M3 12h3m-.36 6.36 2.12-2.12M12 18v3m6.36-2.64-2.12-2.12M18 12h3m-2.64-6.36-2.12 2.12"/><circle cx="12" cy="12" r="5"/></svg>
+          <span>Звички</span>
         </button>
         <button class="tab" type="button" data-tab="finance">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M7 15h3"/></svg>
@@ -128,11 +133,10 @@
           </section>
 
           <section class="card">
-            <div class="card-heading"><div><p class="eyebrow">ПОСТІЙНІ ДІЇ</p><h2>Щоденні звички</h2></div><span class="card-mark" aria-hidden="true">✦</span></div>
-            <label class="habit"><input type="checkbox" id="checkin"><span>Відмітити день</span><b>+10 XP</b></label>
-            <label class="habit"><input type="checkbox" id="morning"><span>Ранкова легка зарядка</span><b>+5 XP</b></label>
-            <label class="habit"><input type="checkbox" id="evening"><span>Вечірня легка зарядка</span><b>+5 XP</b></label>
-            <p class="hint">Без штрафів за пропуски. Відпочинок — теж частина прогресу.</p>
+            <div class="card-heading"><div><p class="eyebrow">ПОСТІЙНІ ДІЇ</p><h2>Тренер звичок</h2></div><span class="card-mark" aria-hidden="true">✦</span></div>
+            <p id="homeHabitSummary" class="hint">Твої звички чекають на сьогоднішню відмітку.</p>
+            <button type="button" class="primary full" data-open-tab="habits">Відкрити тренера звичок</button>
+            <p class="hint">Нагороди за звички нараховуються за послідовні заплановані дні.</p>
           </section>
 
           <section class="card">
@@ -167,6 +171,89 @@
           </section>
           <section class="card"><div class="card-heading"><div><p class="eyebrow">У РОБОТІ</p><h2>Активні</h2></div></div><div id="questList"></div></section>
           <section class="card"><div class="card-heading"><div><p class="eyebrow">ТВОЇ ПЕРЕМОГИ</p><h2>Виконані</h2></div></div><div id="doneList"></div></section>
+        </section>
+
+        <section id="habits" class="page hidden">
+          <div class="page-heading"><div><p class="eyebrow">ПОСЛІДОВНІСТЬ І ТУРБОТА</p><h1>Тренер звичок</h1><p class="page-description">Стабільність важливіша за ідеальність. Кожні 7 запланованих днів поспіль приносять XP.</p></div></div>
+
+          <section class="habit-dashboard">
+            <div class="habit-dashboard-heading"><div><p class="eyebrow">ТВІЙ СЬОГОДНІШНІЙ РИТМ</p><h2 id="habitTodaySummary">Почни з одного кроку</h2></div><span id="habitTodayPercent" class="habit-today-percent">0%</span></div>
+            <div class="habit-dashboard-track"><span id="habitTodayBar"></span></div>
+            <div id="habitSummaryCards" class="habit-summary-grid"></div>
+            <p id="habitEncouragement" class="habit-encouragement" aria-live="polite"></p>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ОСТАННІ 7 ДНІВ</p><h2>Твій тиждень</h2></div></div>
+            <div id="habitWeekCalendar" class="habit-week-calendar" aria-label="Календар звичок за останні сім днів"></div>
+            <p class="hint">Крапки показують виконані звички, пропущені заплановані дні та дні без звичок за графіком.</p>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ЩОДЕННА ПРАКТИКА</p><h2>Мої звички</h2></div></div>
+            <div class="field habit-filter"><label for="habitFilter">Показати</label><select id="habitFilter"><option value="all">Усі звички</option><option value="active">Активні</option><option value="done">Виконані сьогодні</option><option value="streak">Зі стріком</option><option value="paused">На паузі</option></select></div>
+            <div id="habitList" class="habit-list"></div>
+          </section>
+
+          <section class="card habit-form-card">
+            <div class="card-heading"><div><p class="eyebrow">НОВА ЗВИЧКА</p><h2 id="habitFormHeading">Створи свій ритм</h2></div></div>
+            <form id="habitForm">
+              <input id="habitId" type="hidden">
+              <div class="habit-form-grid">
+                <div class="field"><label for="habitName">Назва</label><input id="habitName" maxlength="100" required placeholder="Наприклад, ранкова зарядка"></div>
+                <div class="field"><label for="habitIcon">Іконка</label><select id="habitIcon"><option>🌱</option><option>🏃</option><option>💧</option><option>📚</option><option>🛏️</option><option>🧘</option><option>🧹</option><option>🍎</option><option>⭐</option><option>🏋️</option><option>🚶</option></select></div>
+                <div class="field"><label for="habitCategory">Категорія</label><select id="habitCategory"><option>Здоров’я</option><option>Спорт</option><option>Продуктивність</option><option>Ранкові звички</option><option>Вечірні звички</option><option>Особистий розвиток</option><option>Інше</option></select></div>
+                <div class="field"><label for="habitDescription">Опис (необов’язково)</label><input id="habitDescription" maxlength="500" placeholder="Що допоможе не забути"></div>
+              </div>
+              <fieldset class="habit-weekday-fieldset"><legend>Графік</legend>
+                <div class="habit-weekday-options">
+                  <label><input type="checkbox" class="habit-weekday" value="1" checked><span>Пн</span></label>
+                  <label><input type="checkbox" class="habit-weekday" value="2" checked><span>Вт</span></label>
+                  <label><input type="checkbox" class="habit-weekday" value="3" checked><span>Ср</span></label>
+                  <label><input type="checkbox" class="habit-weekday" value="4" checked><span>Чт</span></label>
+                  <label><input type="checkbox" class="habit-weekday" value="5" checked><span>Пт</span></label>
+                  <label><input type="checkbox" class="habit-weekday" value="6" checked><span>Сб</span></label>
+                  <label><input type="checkbox" class="habit-weekday" value="0" checked><span>Нд</span></label>
+                </div>
+              </fieldset>
+              <div class="habit-reminder-fields">
+                <label class="habit-reminder-toggle"><input id="habitReminderEnabled" type="checkbox"><span>Показувати нагадування у застосунку</span></label>
+                <div class="field"><label for="habitReminderTime">Час</label><input id="habitReminderTime" type="time" value="20:00" disabled></div>
+              </div>
+              <p class="hint">Нагадування відображається в застосунку; push-сповіщення не надсилаються.</p>
+              <div class="button-row"><button id="saveHabit" class="primary" type="submit">Додати звичку</button><button id="cancelHabitEdit" class="secondary hidden" type="button">Скасувати редагування</button></div>
+            </form>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ДОДАТКОВИЙ ФОКУС</p><h2>Челенджі</h2></div></div>
+            <p class="hint">Нагорода за челендж — 25 XP. Якщо челендж і 7-денний рубіж виконано того самого дня, нараховується лише XP за рубіж.</p>
+            <form id="habitChallengeForm" class="habit-challenge-form">
+              <div class="field"><label for="challengeHabit">Звичка</label><select id="challengeHabit" required></select></div>
+              <div class="field"><label for="challengeDays">Тривалість</label><select id="challengeDays"><option value="7">7 запланованих днів</option><option value="14">14 запланованих днів</option><option value="30">30 запланованих днів</option></select></div>
+              <button type="submit" class="primary">Почати челендж</button>
+            </form>
+            <div id="habitChallengeList" class="habit-challenge-list"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ПОСЛІДОВНІСТЬ У ЦИФРАХ</p><h2>Статистика та інсайти</h2></div></div>
+            <div class="field habit-stats-period"><label for="habitStatsPeriod">Період</label><select id="habitStatsPeriod"><option value="7">7 днів</option><option value="30">30 днів</option><option value="90">3 місяці</option><option value="183">6 місяців</option><option value="365">Рік</option><option value="all">Увесь час</option></select></div>
+            <div id="habitStatsSummary" class="habit-summary-grid"></div>
+            <div id="habitStatsByHabit" class="habit-stats-list"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ЗБЕРЕЖЕНІ КРОКИ</p><h2>Історія звичок</h2></div></div>
+            <div id="habitHistory" class="habit-history-list"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-heading"><div><p class="eyebrow">ЄДИНИЙ ГАМАНЕЦЬ</p><h2>Журнал XP</h2></div></div>
+            <div id="xpLedgerSummary" class="xp-ledger-summary"></div>
+            <div id="xpLedgerList" class="xp-ledger-list"></div>
+            <p id="xpMigrationNotice" class="hint"></p>
+          </section>
         </section>
 
         <section id="finance" class="page hidden">
