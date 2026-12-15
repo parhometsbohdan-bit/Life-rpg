@@ -2827,10 +2827,6 @@ function completeHabit(id) {
   data.habitRpg.completions.push(completion);
   if (habit.legacyDailyKey) {
     todayData()[habit.legacyDailyKey] = true;
-    if (habit.legacyDailyKey === "morning" || habit.legacyDailyKey === "evening") {
-      const activityName = habit.legacyDailyKey === "morning" ? "Ранкова зарядка" : "Вечірня зарядка";
-      awardBodyXP(`activity:${todayKey()}:${habit.legacyDailyKey}`, 2, activityName);
-    }
   }
   const currentStreak = habitCurrentStreak(habit);
   const firstMilestone = Math.floor(previousStreak / HABIT_XP_CONFIG.streakMilestoneDays + 1) *
